@@ -634,6 +634,34 @@ test.describe('phones', () => {
     }
   });
 
+  test('E24f scrolling the list leaves no card highlighted where the thumb lifts', async ({ page }) => {
+    await page.goto('/?type=all');
+    await showList(page);
+    // Touch browsers leave :hover on what was last touched, so hover styles must not apply.
+    const card = page.locator('.card:not([hidden])').first();
+    const look = () => card.evaluate((el) => [getComputedStyle(el.querySelector('h2 a')!).color, getComputedStyle(el.querySelector('.locate')!).borderColor]);
+    const before = await look();
+    await card.locator('h2 a').hover();
+    expect(await look()).toEqual(before);
+    await card.locator('.locate').hover();
+    expect(await look()).toEqual(before);
+  });
+
+  test("E24g a name fades out when its dot is dragged off the map, and back in when it returns", async ({ page }) => {
+    await page.goto('/?type=all');
+    await waitForMap(page);
+    const map = page.locator('#map');
+    const dot = page.locator('.maplibregl-marker[aria-label="Night Owl Diner (sample)"]');
+    await expect(map).toHaveAttribute('data-faded', '');
+    const faded = async () => ((await map.getAttribute('data-faded')) ?? '').split(',').includes('night-owl-diner');
+    const { width, height } = page.viewportSize()!;
+    const y = height * 0.6;
+    for (let i = 0; i < 4 && (await dot.boundingBox())!.x > -60; i++) await swipe(page, { x: width - 110, y }, { x: 20, y }, 20);
+    await expect.poll(faded).toBe(true);
+    for (let i = 0; i < 8 && (await dot.boundingBox())!.x < 60; i++) await swipe(page, { x: 20, y }, { x: width - 110, y }, 20);
+    await expect.poll(faded).toBe(false);
+  });
+
   test('E25 first result is visible without scrolling, once on the list', async ({ page }) => {
     await page.goto('/');
     await showList(page);

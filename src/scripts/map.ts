@@ -133,6 +133,15 @@ const DOT_SPACE_PX = 22;
 const OVERLAYS = 'place-overlay-space';
 /** Clearance kept between a name and what's over the map (buttons, search), in px. */
 const OVERLAY_PAD_PX = 4;
+/** How far inside the visible map's edges names must stay, and how thick the invisible
+    strips that keep them there are, in px. */
+const EDGE_INSET_PX = 4;
+const EDGE_STRIP_PX = 16;
+/** A name fades out once its dot's center is this close to the visible map's edge, and back
+    in once it's a little further inside (so one resting on the line doesn't flicker), in px. */
+const FADE_OUT_PX = 12;
+const FADE_IN_PX = 18;
+const FADE_MS = 220;
 
 export interface LabelPoint {
   /** The place's id: what a click or hover on its name reports. */
@@ -312,11 +321,41 @@ export function placeLabels(
       .filter((r) => r.right - r.left >= 1 && r.bottom - r.top >= 1)
       .map((r) => ({ x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2, w: Math.round(r.right - r.left), h: Math.round(r.bottom - r.top) }));
   };
+  // The edges of the visible map: a strip along each, reaching outward, so a name that
+  // would be cut off there moves to another side of its dot (or is left out). Each strip
+  // hangs from a point just inside the edge: MapLibre only places symbols in loaded tiles,
+  // and a point off screen may not be in one.
+  type Anchor = 'center' | 'left' | 'right' | 'top' | 'bottom';
+  interface Box { x: number; y: number; w: number; h: number; anchor: Anchor }
+  /** The part of the map on screen, less `inset`, in the map's own pixels. */
+  const visibleRect = (inset: number) => {
+    const host = map.getContainer().getBoundingClientRect();
+    return {
+      left: Math.max(0, -host.left) + inset,
+      top: Math.max(0, -host.top) + inset,
+      right: Math.min(host.width, innerWidth - host.left) - inset,
+      bottom: Math.min(host.height, innerHeight - host.top) - inset,
+    };
+  };
+  const edgeBoxes = (): Box[] => {
+    const { left, top, right, bottom } = visibleRect(EDGE_INSET_PX);
+    const w = Math.round(right - left);
+    const h = Math.round(bottom - top);
+    if (w < 1 || h < 1) return [];
+    const x = (left + right) / 2;
+    const y = (top + bottom) / 2;
+    return [
+      { x: left, y, w: EDGE_STRIP_PX, h, anchor: 'right' },
+      { x: right, y, w: EDGE_STRIP_PX, h, anchor: 'left' },
+      { x, y: top, w, h: EDGE_STRIP_PX, anchor: 'bottom' },
+      { x, y: bottom, w, h: EDGE_STRIP_PX, anchor: 'top' },
+    ];
+  };
   const overlayImages = new Map<string, string>(); // image id → its size
   const placeOverlays = () => {
     const source = map.getSource(OVERLAYS) as maplibregl.GeoJSONSource | undefined;
     if (!source) return;
-    const features = overlayBoxes().map((box, i) => {
+    const features = [...edgeBoxes(), ...overlayBoxes().map((b): Box => ({ ...b, anchor: 'center' }))].map((box, i) => {
       const id = `${OVERLAYS}-${i}`;
       const size = `${box.w}x${box.h}`;
       if (overlayImages.get(id) !== size || !map.hasImage(id)) {
@@ -325,7 +364,7 @@ export function placeLabels(
         map.addImage(id, { width: box.w, height: box.h, data: new Uint8Array(box.w * box.h * 4) });
       }
       const at = map.unproject([box.x, box.y]);
-      return { type: 'Feature' as const, properties: { image: id }, geometry: { type: 'Point' as const, coordinates: [at.lng, at.lat] } };
+      return { type: 'Feature' as const, properties: { image: id, anchor: box.anchor }, geometry: { type: 'Point' as const, coordinates: [at.lng, at.lat] } };
     });
     source.setData({ type: 'FeatureCollection', features });
   };
@@ -340,6 +379,57 @@ export function placeLabels(
   new ResizeObserver(schedulePlaceOverlays).observe(map.getContainer());
   addEventListener('scroll', schedulePlaceOverlays, { passive: true });
   map.getContainer().addEventListener('click', schedulePlaceOverlays);
+
+  // Names fade as their dots leave and enter the visible map. MapLibre's own fade can't be
+  // relied on there: it is off until the map first finishes loading, and a name whose dot's
+  // tile has left the screen is dropped outright.
+  const fades = new Map<string, { out: boolean; opacity: number }>();
+  const stillMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  let fadeFrame = 0;
+  let fadedAt = 0;
+  const paintFade = (id: string, opacity: number) => {
+    if (map.getSource(LABELS)) map.setFeatureState({ source: LABELS, id }, { opacity });
+  };
+  const stepFades = (now: number) => {
+    fadeFrame = 0;
+    const change = stillMotion.matches ? 1 : Math.max(0, now - fadedAt) / FADE_MS;
+    fadedAt = now;
+    let more = false;
+    for (const [id, f] of fades) {
+      const goal = f.out ? 0 : 1;
+      if (f.opacity === goal) continue;
+      f.opacity = f.out ? Math.max(0, f.opacity - change) : Math.min(1, f.opacity + change);
+      paintFade(id, f.opacity);
+      more ||= f.opacity !== goal;
+    }
+    if (more) fadeFrame = requestAnimationFrame(stepFades);
+  };
+  const updateFades = () => {
+    const outer = visibleRect(FADE_OUT_PX);
+    const inner = visibleRect(FADE_IN_PX);
+    let changed = false;
+    for (const p of points) {
+      const { x, y } = map.project(p.at);
+      const f = fades.get(p.id);
+      const area = f && !f.out ? outer : inner;
+      const out = x < area.left || x > area.right || y < area.top || y > area.bottom;
+      if (!f) {
+        fades.set(p.id, { out, opacity: out ? 0 : 1 });
+        paintFade(p.id, out ? 0 : 1);
+      } else if (f.out !== out) {
+        f.out = out;
+        changed = true;
+      }
+    }
+    map.getContainer().dataset.faded = points.filter((p) => fades.get(p.id)?.out).map((p) => p.id).join(','); // for tests
+    if (changed && !fadeFrame) {
+      fadedAt = performance.now();
+      fadeFrame = requestAnimationFrame(stepFades);
+    }
+  };
+  map.on('move', updateFades);
+  map.on('resize', updateFades);
+  addEventListener('scroll', updateFades, { passive: true });
 
   const add = () => {
     if (map.getSource(LABELS)) return;
@@ -367,6 +457,7 @@ export function placeLabels(
       },
       paint: {
         'text-color': ['case', ['boolean', ['feature-state', 'hover'], false], LABEL_HOVER_COLOR, '#ecebf4'],
+        'text-opacity': ['coalesce', ['feature-state', 'opacity'], 1],
         'text-halo-color': '#14162a',
         'text-halo-width': 1.8,
         'text-halo-blur': 0.4,
@@ -393,16 +484,19 @@ export function placeLabels(
       id: OVERLAYS,
       type: 'symbol',
       source: OVERLAYS,
-      layout: { 'icon-image': ['get', 'image'], 'icon-allow-overlap': true, 'icon-ignore-placement': false },
+      layout: { 'icon-image': ['get', 'image'], 'icon-anchor': ['get', 'anchor'], 'icon-allow-overlap': true, 'icon-ignore-placement': false },
     });
     placeOverlays();
+    for (const [id, f] of fades) paintFade(id, f.opacity);
   };
   // The style arrives asynchronously (and again if it's ever swapped); add the layer each time.
   map.on('style.load', add);
   if (map.isStyleLoaded()) add();
 
   // A name works like its dot: click to open the place, hover to highlight both.
-  const idAt = (e: maplibregl.MapLayerMouseEvent) => e.features?.[0]?.properties?.id as string | undefined;
+  // Names faded out are still there to MapLibre, so they're passed over.
+  const idAt = (e: maplibregl.MapLayerMouseEvent) =>
+    e.features?.map((f) => f.properties?.id as string | undefined).find((id) => id && !fades.get(id)?.out);
   map.on('click', LABELS, (e) => {
     const id = idAt(e);
     if (id) on.click(id);
@@ -427,6 +521,8 @@ export function placeLabels(
       points = next;
       lit = null;
       if (pinned && !next.some((p) => p.id === pinned)) pinned = null;
+      for (const id of fades.keys()) if (!next.some((p) => p.id === id)) fades.delete(id);
+      updateFades();
       regroup(true);
       map.getContainer().dataset.labels = next.map((p) => p.name).join('|'); // for tests
     },
