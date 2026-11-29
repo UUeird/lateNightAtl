@@ -6,3 +6,6 @@ dist/
 dist-test/
 test-results/
 playwright-report/
+
+# MCP config (local-only: machine paths and account email)
+.mcp.json
