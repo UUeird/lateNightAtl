@@ -18,10 +18,8 @@ const { place } = Astro.props;
 const p = place.data;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 // What it is, each with the emoji it has on list cards.
-const kinds = [
-  ...p.type.map((t) => ({ emoji: TYPE_EMOJI[t], text: TYPES[t] })),
-  ...p.cuisine.map((c) => ({ emoji: cuisineEmoji(c), text: cap(c) })),
-];
+const types = p.type.map((t) => ({ emoji: TYPE_EMOJI[t], text: TYPES[t] }));
+const cuisines = p.cuisine.map((c) => ({ emoji: cuisineEmoji(c), text: cap(c) }));
 const directions = googleDirectionsUrl(p.address); // switched to Apple Maps on Apple devices, below
 // The state and ZIP add little on a button: "229 Peachtree St NE, Atlanta".
 const shortAddress = p.address.replace(/,\s*GA\s+\d{5}(-\d{4})?$/, '');
@@ -49,13 +47,20 @@ const jsonLd = {
 const sourceHost = (u: string) => new URL(u).hostname.replace(/^www\./, '');
 const verified = new Date(`${p.lastVerified}T12:00:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 ---
-<Base hasMap title={p.name} description={`${p.name}: ${typeLabel(p.type).toLowerCase()} in ${p.area}, Atlanta. Late-night hours, map and directions.`}>
+<Base splitScreen hasMap title={p.name} description={`${p.name}: ${typeLabel(p.type).toLowerCase()} in ${p.area}, Atlanta. Late-night hours, map and directions.`}>
   <script type="application/ld+json" slot="head" set:html={JSON.stringify(jsonLd)} />
   <article class="place">
     <div class="place-info">
       <p class="back"><a href={url()}>← All places</a></p>
       <h1>{p.name}</h1>
-      <p class="meta">{kinds.map(({ emoji, text }, i) => <>{i > 0 && ' · '}<span class="kind"><span aria-hidden="true">{emoji}</span> {text}</span></>)} <span class="area">{p.area}</span></p>
+      {/* Desktop puts the cuisines on their own line, below the type and area. */}
+      <p class="meta">
+        <span class="main-kinds">{types.map(({ emoji, text }, i) => <>{i > 0 && ' · '}<span class="kind"><span aria-hidden="true">{emoji}</span> {text}</span></>)}</span>
+        {cuisines.length > 0 && (
+          <span class="sub-kinds"><span class="sep">{' · '}</span>{cuisines.map(({ emoji, text }, i) => <>{i > 0 && ' · '}<span class="kind"><span aria-hidden="true">{emoji}</span> {text}</span></>)}</span>
+        )}
+        {' '}<span class="area">{p.area}</span>
+      </p>
       {p.tags.length > 0 && (
         <ul class="tags" aria-label="Good to know">
           {p.tags.map((t) => <li class="tag"><span aria-hidden="true">{TAG_EMOJI[t]}</span> {TAGS[t]}</li>)}
@@ -114,11 +119,14 @@ const verified = new Date(`${p.lastVerified}T12:00:00`).toLocaleDateString('en-U
         </div>
         <div class="map map-small" id="map" data-lat={p.lat} data-lng={p.lng}></div>
       </div>
-      <p class="geo-msg" id="geo-msg" role="status" hidden></p>
-      <p class="route-note" id="route-note" hidden>
-        Routes come from OpenStreetMap’s routing service (<a href="https://fossgis.de/" rel="noopener">FOSSGIS</a>), which receives your
-        location to plan them. Times assume clear roads; Directions gives live traffic.
-      </p>
+      {/* Below the map on phones; over its bottom left corner on desktop. */}
+      <div class="map-notes" id="map-notes">
+        <p class="geo-msg" id="geo-msg" role="status" hidden></p>
+        <p class="route-note" id="route-note" hidden>
+          Routes come from OpenStreetMap’s routing service (<a href="https://fossgis.de/" rel="noopener">FOSSGIS</a>), which receives your
+          location to plan them. Times assume clear roads; Directions gives live traffic.
+        </p>
+      </div>
     </div>
   </article>
 
@@ -141,9 +149,22 @@ const verified = new Date(`${p.lastVerified}T12:00:00`).toLocaleDateString('en-U
 
     const el = document.getElementById('map')!;
     const at: LngLat = [Number(el.dataset.lng), Number(el.dataset.lat)];
-    // Scrolling the page shouldn't zoom the map; the +/- buttons and pinch still do.
+    // Scrolling the page shouldn't zoom the map (the +/- buttons and pinch still do). On
+    // desktop the page doesn't scroll under the map, so there the wheel does zoom.
     const map = createMap(el, { center: at, zoom: 14.5, scrollZoom: false });
     placeMarker(at, undefined, false).addTo(map);
+    const phoneQuery = matchMedia('(max-width: 800px)');
+    const syncScrollZoom = () => (phoneQuery.matches ? map.scrollZoom.disable() : map.scrollZoom.enable());
+    phoneQuery.addEventListener('change', syncScrollZoom);
+    syncScrollZoom();
+    /** Room around what's framed: clear of the buttons (right) and, on desktop, of the
+        Drive / Walk box at the top and any notes at the bottom, which float over the map. */
+    const framePadding = () => {
+      const notes = document.getElementById('map-notes')!.offsetHeight;
+      return phoneQuery.matches
+        ? { top: 60, bottom: 60, right: 90, left: 60 }
+        : { top: 90, bottom: notes ? notes + 48 : 60, right: 90, left: 60 };
+    };
 
     // Where you are relative to the place: a dot on the map and "2.3 mi away" by the status.
     // Shown straight away if you've already allowed location for the site; otherwise only
@@ -202,11 +223,7 @@ const verified = new Date(`${p.lastVerified}T12:00:00`).toLocaleDateString('en-U
         say();
         locate.setState('on');
         if (miles <= FRAME_BOTH_MILES) {
-          // Extra room on the buttons' side (right) keeps both dots clear of them, and on
-          // desktop at the top for the Drive / Walk box.
-          const phone = matchMedia('(max-width: 800px)').matches;
-          const padding = { top: phone ? 60 : 90, bottom: 60, right: 90, left: 60 };
-          map.fitBounds(new maplibregl.LngLatBounds(at, at).extend(here), { padding, maxZoom: 15, duration: asked ? 500 : 0 });
+          map.fitBounds(new maplibregl.LngLatBounds(at, at).extend(here), { padding: framePadding(), maxZoom: 15, duration: asked ? 500 : 0 });
         }
       } catch (err) {
         locate.setState('idle');
@@ -259,9 +276,7 @@ const verified = new Date(`${p.lastVerified}T12:00:00`).toLocaleDateString('en-U
       routeSummary.textContent = `About ${formatDuration(route.seconds)} · ${formatMiles(route.miles)}`;
       // Fit the route first; the line then draws itself from you to the place.
       const bounds = route.line.reduce((b, pt) => b.extend(pt), new maplibregl.LngLatBounds(at, at));
-      // Desktop: extra room at the top for the Drive / Walk box over the map.
-      const top = matchMedia('(max-width: 800px)').matches ? 60 : 90;
-      map.fitBounds(bounds, { padding: { top, bottom: 60, right: 90, left: 60 }, maxZoom: 16, duration: 500 });
+      map.fitBounds(bounds, { padding: framePadding(), maxZoom: 16, duration: 500 });
       line.show(route.line);
     }
     modeBtns.forEach((b) => b.addEventListener('click', () => showRoute(b.dataset.mode as RouteMode)));

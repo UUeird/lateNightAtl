@@ -128,11 +128,14 @@ test('L06 list cards: nothing overlaps, spills out or is cut off', async ({ page
   expect(await layoutProblems(page, '.card', parts, isMobile ? ['.card-sub'] : ['h2'])).toEqual([]);
 });
 
-test('L07 place pages: nothing overlaps, spills out or is cut off', async ({ page }) => {
-  const parts = ['.back', 'h1', '.place-info > .meta', '.meta .kind', '.tags', '.tag', '.status.big', '.actions', '.actions .btn', '.other-maps', '.hours', '.verified', '.map-wrap'];
+test('L07 place pages: nothing overlaps, spills out or is cut off', async ({ page, isMobile }) => {
+  // Desktop: the map lies outside the details column (see L09), which scrolls; a tall
+  // window shows all of it at once.
+  if (!isMobile) await page.setViewportSize({ width: 1280, height: 1600 });
+  const parts = ['.back', 'h1', '.place-info > .meta', '.meta .kind', '.tags', '.tag', '.status.big', '.actions', '.actions .btn', '.other-maps', '.hours', '.verified', ...(isMobile ? ['.map-wrap'] : [])];
   for (const { id } of places) {
     await page.goto(`/places/${id}/`);
-    expect(await layoutProblems(page, '.place', parts), id).toEqual([]);
+    expect(await layoutProblems(page, isMobile ? '.place' : '.place-info', parts), id).toEqual([]);
   }
 });
 
@@ -142,4 +145,30 @@ test('L08 filters: nothing overlaps or is cut off', async ({ page }) => {
     await waitForMap(page);
     expect(await layoutProblems(page, '#filter-bar', ['input[name=q]', '.chip-menu > summary', '#clear-filters']), path).toEqual([]);
   }
+});
+
+test('L09 desktop place pages: the map fills the window beside the details', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'desktop-only');
+  for (const size of [{ width: 820, height: 500 }, { width: 1280, height: 900 }, { width: 2200, height: 1200 }]) {
+    await page.setViewportSize(size);
+    await page.goto('/places/castleberry-late-lounge/');
+    await waitForMap(page);
+    const map = (await page.locator('#map').boundingBox())!;
+    const info = (await page.locator('.place-info').boundingBox())!;
+    expect([map.y, map.height, map.x + map.width], `${size.width}px wide`).toEqual([0, size.height, size.width]);
+    expect(info.x + info.width).toBeLessThanOrEqual(map.x + 1);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight), 'the page itself').toBeLessThanOrEqual(0);
+    await page.locator('.verified').scrollIntoViewIfNeeded(); // the details scroll in their column
+    await expect(page.locator('.verified')).toBeInViewport();
+    await page.locator('.map-locate').click({ trial: true }); // not under the GitHub corner
+  }
+});
+
+test('L10 desktop place pages: cuisines sit on a line below the type', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'desktop-only');
+  await page.goto('/places/night-owl-diner/');
+  const type = (await page.locator('.main-kinds').boundingBox())!;
+  const cuisines = (await page.locator('.sub-kinds').boundingBox())!;
+  expect(cuisines.y).toBeGreaterThanOrEqual(type.y + type.height - 1);
+  expect(Math.abs(cuisines.x - type.x)).toBeLessThanOrEqual(1);
 });

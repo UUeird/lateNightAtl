@@ -8,10 +8,12 @@ interface Props {
   description?: string;
   /** Desktop: fit the page to the window; the page's own panes scroll instead. */
   fitScreen?: boolean;
+  /** Desktop: a details column beside a map that fills the rest of the window, edge to edge. */
+  splitScreen?: boolean;
   /** The page shows a map: connect to the map server and fetch its style early. */
   hasMap?: boolean;
 }
-const { title, description = 'Where to eat, drink and get things done late at night in Atlanta.', fitScreen = false, hasMap = false } = Astro.props;
+const { title, description = 'Where to eat, drink and get things done late at night in Atlanta.', fitScreen = false, splitScreen = false, hasMap = false } = Astro.props;
 const fullTitle = title ? `${title} · Late Night ATL` : 'Late Night ATL';
 ---
 <!doctype html>
@@ -36,7 +38,7 @@ const fullTitle = title ? `${title} · Late Night ATL` : 'Late Night ATL';
     )}
     <slot name="head" />
   </head>
-  <body class:list={{ 'fit-screen': fitScreen }}>
+  <body class:list={{ 'fit-screen': fitScreen, 'split-screen': splitScreen }}>
     <header class="site-header">
       <a class="brand" href={url()}>Late Night <span>ATL</span></a>
       {/* Tim Holman's "GitHub Corners" (MIT), recolored for the dark theme. */}
