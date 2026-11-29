@@ -85,6 +85,10 @@ See [`src/lib/hours.ts`](src/lib/hours.ts).
 
 With location on, a place page shows the distance and offers a route by **Drive**, or also **Walk** within 1.5 miles (`WALK_MAX_MILES` in [`src/lib/route.ts`](src/lib/route.ts)). Each shows an estimated time from the straight-line distance; a route is only fetched from the routing server, with your location, when you pick one, and its real time then replaces the estimate.
 
+## Planning
+
+The plan lives on the [tada board](https://app.tada-ai.app/b/late-night-atl) (private). Two Claude Code skills in `.claude/skills/` work from it: `/tada` picks up the next In Progress story, and `/release` ships open PRs and moves their tickets to done once the site has deployed. They use the `tada` MCP server, set up in a local `.mcp.json` that isn't committed.
+
 ## Deploying
 
 Every push to `main` builds and deploys the site through [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml). In the repo, go to **Settings → Pages** and set **Source** to **GitHub Actions**.
