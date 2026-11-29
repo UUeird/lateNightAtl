@@ -55,6 +55,8 @@ export { expect };
     on the desktop project only; see grepInvert in playwright.config.ts. */
 export const ANY = '@any-screen';
 
+/** The places listed. Filters apply a moment after they're changed, so poll this:
+    `await expect.poll(() => visibleNames(page))`. */
 export const visibleNames = (page: Page) => page.locator('.card:not([hidden]) h2').allTextContents();
 
 /** Type a search. */

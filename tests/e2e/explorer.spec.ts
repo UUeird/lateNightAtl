@@ -33,7 +33,7 @@ test.describe('a new visitor', { tag: ANY }, () => {
     await pick(page, 'type', 'pharmacy');
     await page.goto('/'); // a later visit, same browser
     await showList(page);
-    expect(await visibleNames(page)).toContain('Poncey 24 Pharmacy (sample)');
+    await expect.poll(() => visibleNames(page)).toContain('Poncey 24 Pharmacy (sample)');
     await page.locator('.chip-menu[data-filter=type] summary').click();
     await page.locator('.chip-menu[data-filter=type] .menu-clear').click(); // all types
     await page.goto('/');
@@ -70,7 +70,7 @@ test('E05 "open until" counts hours that run past midnight', { tag: ANY }, async
   await page.clock.setFixedTime(new Date('2026-11-14T07:00:00Z')); // 2 AM, so every result is open now
   await page.goto('/?night=5&at=1560&type=all'); // Friday night, 2 AM, every type
   await expect(page.locator('#count')).toHaveText('7 places');
-  expect(await visibleNames(page)).toEqual([
+  await expect.poll(() => visibleNames(page)).toEqual([
     'Taqueria Tardía (sample)',
     'Edgewood Hi-Fi (sample)',
     'Little Five Slice (sample)',
@@ -173,32 +173,33 @@ test('E08b Food is the parent of its cuisines: all of them, some (a minus), or n
   await pick(page, 'type', 'food'); // Food ticks the usual cuisines: all but fast food
   await expect(cuisines.and(page.locator(':not(:checked)'))).toHaveCount(1);
   await expect(page.locator('input[name=cuisine][value="fast food"]')).not.toBeChecked();
-  expect(await partial()).toBe(true);
+  await expect.poll(partial).toBe(true);
   await expect(summary).toHaveAccessibleName('Type: 2 picked'); // Bar, Food
   await expect(page).not.toHaveURL(/cuisine=/); // the usual food is just type=food
 
   await page.goto('/?type=food&cuisine=pizza'); // some cuisines: a minus
   await expect(food).toBeChecked();
-  expect(await partial()).toBe(true);
+  await expect.poll(partial).toBe(true);
   await expect(summary).toHaveAccessibleName('Type: Pizza');
-  expect(await visibleNames(page)).toEqual(['Little Five Slice (sample)']);
+  await expect.poll(() => visibleNames(page)).toEqual(['Little Five Slice (sample)']);
 
   await summary.click(); // open the menu
   await food.click(); // from the minus: all food
   await expect(cuisines.and(page.locator(':checked'))).toHaveCount(await cuisines.count());
-  expect(await partial()).toBe(false);
+  await expect.poll(partial).toBe(false);
   await expect(summary).toHaveAccessibleName('Type: Food');
 
   await page.locator('input[name=cuisine][value=pizza]').uncheck(); // one off: a minus again
-  expect(await partial()).toBe(true);
+  await expect.poll(partial).toBe(true);
   await food.click(); // all on…
+  await expect.poll(partial).toBe(false); // (the next click's meaning depends on it)
   await food.click(); // …then all off
   await expect(food).not.toBeChecked();
   await expect(cuisines.and(page.locator(':checked'))).toHaveCount(0);
 
   await pick(page, 'cuisine', 'mexican'); // a cuisine on its own brings Food back, at a minus
   await expect(food).toBeChecked();
-  expect(await partial()).toBe(true);
+  await expect.poll(partial).toBe(true);
 });
 
 test('E08c similar cuisines share one entry; places keep their own, and old links still work', { tag: ANY }, async ({ page }) => {
@@ -207,10 +208,10 @@ test('E08c similar cuisines share one entry; places keep their own, and old link
   await expect(page.locator('input[name=cuisine][value=diner]')).toHaveCount(0);
   await expect(page.locator('input[name=cuisine][value=euromerican] ~ .opt-text')).toHaveText('Euromerican');
   await expect(page.locator('input[name=cuisine][value="southeast asian"] ~ .opt-text')).toHaveText('Southeast Asian');
-  expect(await visibleNames(page)).toEqual(['Night Owl Diner (sample)']);
+  await expect.poll(() => visibleNames(page)).toEqual(['Night Owl Diner (sample)']);
   await expect(page.locator('.card:not([hidden]) .meta')).toContainText('Diner'); // its own words on its card
   await page.goto('/?type=food&cuisine=southeast%20asian');
-  expect(await visibleNames(page)).toEqual(['Westside Phở & Bánh Mì (sample)']);
+  await expect.poll(() => visibleNames(page)).toEqual(['Westside Phở & Bánh Mì (sample)']);
   await page.goto('/');
   await page.locator('input[name=q]').fill('vietnamese'); // search still knows the specific cuisine
   await expect(page.locator('#count')).toHaveText('1 place');
@@ -241,10 +242,10 @@ test.describe('fast food', { tag: ANY }, () => {
     await expect(food).toBeChecked();
     expect(await food.evaluate((b: HTMLInputElement) => b.indeterminate)).toBe(true); // …and Food has a minus: all but fast food
     await expect(page.locator('.chip-menu[data-filter=type] summary')).toHaveAccessibleName('Type: 5 picked'); // Bar, Club, Café, Venue, Food
-    expect(await visibleNames(page)).not.toContain('Cook Spot (sample)');
+    await expect.poll(() => visibleNames(page)).not.toContain('Cook Spot (sample)');
     expect(page.url()).not.toContain('cuisine='); // the usual food is the default
     await pick(page, 'cuisine', 'fast food');
-    expect(await visibleNames(page)).toContain('Cook Spot (sample)');
+    await expect.poll(() => visibleNames(page)).toContain('Cook Spot (sample)');
     await expect(page).toHaveURL(/cuisine=all/); // every cuisine, now
     await page.goto('/'); // remembered between visits (a plain visit, not a shared link)
     await expect(fast).toBeChecked();
@@ -254,7 +255,7 @@ test.describe('fast food', { tag: ANY }, () => {
 test('E09 a place can have several types', { tag: ANY }, async ({ page }) => {
   for (const t of ['bar', 'venue']) {
     await page.goto(`/?type=${t}`);
-    expect(await visibleNames(page)).toEqual(['Edgewood Hi-Fi (sample)']);
+    await expect.poll(() => visibleNames(page)).toEqual(['Edgewood Hi-Fi (sample)']);
   }
   await expect(page.locator('.card:not([hidden]) .meta')).toContainText('Bar & Venue');
   await page.goto('/?type=grocery'); // Grocery is gone: old links show pharmacies
@@ -276,14 +277,14 @@ test('E11 tags show on cards and are searchable', { tag: ANY }, async ({ page })
   expect(await tags.evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))).toEqual(['Cover charge', '21+']);
   await searchFor(page, 'cover');
   await expect(page.locator('#count')).toHaveText('1 place');
-  expect(await visibleNames(page)).toEqual(['Castleberry Late Lounge (sample)']);
+  await expect.poll(() => visibleNames(page)).toEqual(['Castleberry Late Lounge (sample)']);
 });
 
 test('E12 search and empty state', { tag: ANY }, async ({ page }) => {
   await page.goto('/');
   await searchFor(page, 'pizza');
   await expect(page.locator('#count')).toHaveText('1 place');
-  expect(await visibleNames(page)).toEqual(['Little Five Slice (sample)']);
+  await expect.poll(() => visibleNames(page)).toEqual(['Little Five Slice (sample)']);
   await searchFor(page, 'zzzz');
   await expect(page.locator('#count')).toHaveText('0 places');
   await showList(page);
