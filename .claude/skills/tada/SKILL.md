@@ -34,6 +34,9 @@ source of truth. Always read the live board.
    `npx playwright test <spec>`), commit/PR proactively. `/release` runs the
    whole suite.
 
+   For design work, read the story's artboard first. The main one is linked under
+   Design in the README.
+
 5. **Move the ticket when done**: `set_subtask_status … done` for a subtask as
    soon as its work is finished; `set_status … done` for the whole Story only
    once it has shipped (see `/release`).
