@@ -558,18 +558,34 @@ fieldset.menu-panel::before {
 .place h1 { font-size: clamp(1.6rem, 5vw, 2.4rem); line-height: 1.15; margin: 4px 0; letter-spacing: -0.02em; }
 .place h2 { font-size: 1rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 28px 0 8px; }
 .back { margin: 8px 0; }
-/* Desktop: details on the left, the map beside them from the top of the page down. */
-.place { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 24px 32px; align-items: start; }
-.map-small { grid-area: auto; position: relative; top: 0; height: clamp(380px, 70vh, 640px); margin-top: 12px; }
+.map-small { grid-area: auto; position: relative; top: 0; }
+/* Desktop: the page fits the window. The details scroll in a column on the left, under the
+   logo; the map takes everything else, out to the window's edges. */
+@media (min-width: 801px) {
+  .split-screen { --info-w: clamp(360px, 32vw, 500px); }
+  body.split-screen { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
+  .split-screen .site-header { width: var(--info-w); margin: 0; padding-left: 24px; }
+  .split-screen main { flex: 1; min-height: 0; width: var(--info-w); max-width: none; margin: 0; padding: 0; }
+  .place { height: 100%; }
+  .place-info { height: 100%; overflow-y: auto; overscroll-behavior: contain; padding: 0 24px 24px; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+  .map-col { position: fixed; top: 0; right: 0; bottom: 0; left: var(--info-w); }
+  .map-wrap, .map-small { height: 100%; min-height: 0; }
+  .map-small { border-width: 0 0 0 1px; border-radius: 0; }
+  .map-small .maplibregl-ctrl-top-right { top: 72px; } /* below the GitHub corner */
+  /* The type and area, then the cuisines on a line of their own. */
+  .place-info .meta { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.4em; }
+  .place-info .sub-kinds { order: 1; flex-basis: 100%; }
+  .place-info .sub-kinds .sep { display: none; }
+}
 @media (max-width: 800px) {
   /* Phones: one column, with the map right under the status and Drive/Walk (what it
      shows), above Directions/Call. The details column dissolves so its parts and the
      map can be ordered together. */
-  .place { grid-template-columns: 1fr; gap: 0; }
+  .place { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
   .place-info { display: contents; }
   .map-col { order: 1; margin-top: 16px; }
   .place-info > .actions, .place-info > section { order: 2; }
-  .map-small { height: 300px; margin-top: 0; }
+  .map-small { height: 300px; }
 }
 .hours { border-collapse: collapse; width: 100%; max-width: 420px; }
 .hours th, .hours td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--border); font-weight: normal; }
@@ -718,8 +734,6 @@ fieldset.menu-panel::before {
 /* Desktop: Drive / Walk and the route's time float over the map's top left corner (the
    map's buttons are on the right), growing rightward as the route's time comes in. */
 @media (min-width: 801px) {
-  .map-wrap { margin-top: 12px; }
-  .map-wrap .map-small { margin-top: 0; }
   .map-wrap .route {
     position: absolute; top: 12px; left: 12px; z-index: 3;
     max-width: calc(100% - 80px); /* clear of the map's buttons on the right */
@@ -730,6 +744,10 @@ fieldset.menu-panel::before {
     box-shadow: 0 6px 20px rgb(0 0 0 / 0.45);
   }
   .map-wrap .route-summary { padding-right: 8px; }
+  /* What's said about your location and the route: over the map's bottom left corner,
+     clear of the attribution on the right. */
+  .map-notes { position: absolute; bottom: 12px; left: 12px; z-index: 3; max-width: min(460px, calc(100% - 80px)); }
+  .map-notes .route-note { padding: 8px 12px; background: rgb(29 32 56 / 0.94); border: 1px solid var(--border); border-radius: var(--radius); }
 }
 .map-col .geo-msg { margin-top: 10px; }
 .map-dot-you::after { width: 16px; height: 16px; background: #4ea1ff; border: 3px solid #fff; box-shadow: 0 0 0 1px #0f1020; }
