@@ -40,7 +40,12 @@ const fullTitle = title ? `${title} · Late Night ATL` : 'Late Night ATL';
   </head>
   <body class:list={{ 'fit-screen': fitScreen, 'split-screen': splitScreen }}>
     <header class="site-header">
-      <a class="brand" href={url()}>Late Night <span>ATL</span></a>
+      {/* The moon from favicon.svg, then the name; place pages show just the moon, leaving the
+          place's name to stand out. */}
+      <a class:list={['brand', { 'brand-icon': splitScreen }]} href={url()} aria-label={splitScreen ? 'Late Night ATL' : undefined} title={splitScreen ? 'Late Night ATL' : undefined}>
+        <svg viewBox="4 5 23 23" aria-hidden="true"><path d="M20 6a10 10 0 1 0 6 18A11 11 0 0 1 20 6z" fill="currentColor" /></svg>
+        {!splitScreen && <span class="brand-name">Late Night <span>ATL</span></span>}
+      </a>
       {/* Tim Holman's "GitHub Corners" (MIT), recolored for the dark theme. */}
       <a href="https://github.com/UUeird/lateNightAtl" class="github-corner" aria-label="Suggest a place or a fix on GitHub" title="Suggest a place or a fix on GitHub">
         <svg viewBox="0 0 250 250" aria-hidden="true">

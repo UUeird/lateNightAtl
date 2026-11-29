@@ -51,16 +51,21 @@ const verified = new Date(`${p.lastVerified}T12:00:00`).toLocaleDateString('en-U
   <script type="application/ld+json" slot="head" set:html={JSON.stringify(jsonLd)} />
   <article class="place">
     <div class="place-info">
-      <p class="back"><a href={url()}>← All places</a></p>
-      <h1>{p.name}</h1>
-      {/* Desktop puts the cuisines on their own line, below the type and area. */}
-      <p class="meta">
-        <span class="main-kinds">{types.map(({ emoji, text }, i) => <>{i > 0 && ' · '}<span class="kind"><span aria-hidden="true">{emoji}</span> {text}</span></>)}</span>
-        {cuisines.length > 0 && (
-          <span class="sub-kinds"><span class="sep">{' · '}</span>{cuisines.map(({ emoji, text }, i) => <>{i > 0 && ' · '}<span class="kind"><span aria-hidden="true">{emoji}</span> {text}</span></>)}</span>
-        )}
-        {' '}<span class="area">{p.area}</span>
-      </p>
+      <div class="place-head">
+        <a class="back" href={url()} aria-label="All places" title="All places">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m7-7-7 7 7 7" /></svg>
+        </a>
+        <h1>{p.name}</h1>
+        <p class="meta area">{p.area}</p>
+      </div>
+      <ul class="kind-pills main-kinds" aria-label="Type">
+        {types.map(({ emoji, text }) => <li class="kind"><span aria-hidden="true">{emoji}</span> {text}</li>)}
+      </ul>
+      {cuisines.length > 0 && (
+        <ul class="kind-pills sub-kinds" aria-label="Cuisine">
+          {cuisines.map(({ emoji, text }) => <li class="kind"><span aria-hidden="true">{emoji}</span> {text}</li>)}
+        </ul>
+      )}
       {p.tags.length > 0 && (
         <ul class="tags" aria-label="Good to know">
           {p.tags.map((t) => <li class="tag"><span aria-hidden="true">{TAG_EMOJI[t]}</span> {TAGS[t]}</li>)}

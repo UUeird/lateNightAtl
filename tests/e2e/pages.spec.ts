@@ -47,7 +47,7 @@ test('P04 Directions and Call buttons show the address and number', { tag: ANY }
 
 test('P04b place page names its types and cuisines, each with its emoji', { tag: ANY }, async ({ page }) => {
   await page.goto('/places/night-owl-diner/');
-  const kinds = page.locator('.place-info .meta .kind');
+  const kinds = page.locator('.place-info .kind-pills .kind');
   await expect(kinds.first()).toHaveText('🍽️ Food');
   await expect(kinds.filter({ hasText: 'Diner' })).toHaveText('🍳 Diner');
 });
