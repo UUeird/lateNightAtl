@@ -482,7 +482,24 @@ fieldset.menu-panel::before {
 .card-sub .meta { color: var(--muted); }
 .card-sub .tag { margin: 0 6px 0 0; }
 /* Tags on cards: just their emoji (the name shows on hover, see .tooltip). */
-.tag-emoji { position: relative; z-index: 1; margin-right: 4px; font-size: 0.95em; cursor: default; } /* above the card's link, to be hovered */
+.tag-emoji, .kind-emoji { position: relative; z-index: 1; margin-right: 4px; font-size: 0.95em; cursor: pointer; } /* above the card's link, to be hovered; a click opens the place (explorer.ts) */
+/* Types and cuisines: words, or with a mouse and a desktop-size window, just emoji. The
+   words are then visually hidden, not removed, for screen readers. */
+.kinds, .type-emoji { display: none; }
+@media (min-width: 801px) and (hover: hover) and (pointer: fine) {
+  .card-sub .meta { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .kinds { display: inline; }
+  /* The main type's emoji in the top left corner; the name and details line up beside it. */
+  .card { grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 8px; padding-left: 10px; }
+  .card .type-emoji { display: block; grid-column: 1; grid-row: 1; width: 1.5em; margin: 0; font-size: 1rem; line-height: 1.35; text-align: center; }
+  .card h2, .card-sub { grid-column: 2; }
+  /* The details' emoji are big, to take in at a glance; everything on the line is centered on them. */
+  .card-sub { display: flex; align-items: center; margin-top: 2px; }
+  .card-sub > * { flex: none; }
+  .card-sub .distance:empty { display: none; }
+  .card-sub .tag-emoji, .card-sub .kind-emoji { margin-right: 6px; font-size: 1.4rem; line-height: 1.3; }
+  .card .locate { grid-column: 3; }
+}
 /* Hover tooltips (tooltip.ts): one floating label, after a short pause. */
 .tooltip {
   position: fixed; z-index: 1000; pointer-events: none;
@@ -514,6 +531,8 @@ fieldset.menu-panel::before {
 .locate { position: relative; z-index: 1; min-height: 40px; min-width: 64px; }
 @media (hover: hover) and (pointer: fine) { .card h2 a:hover { color: var(--accent); } }
 .meta { margin: 0; color: var(--muted); font-size: 0.9rem; }
+.meta .kind { white-space: nowrap; } /* an emoji stays with its word */
+.meta .kind > span { margin-right: 2px; font-size: 1.75rem; line-height: 1.3; vertical-align: middle; }
 .area::before { content: ' — '; }
 .status { margin: 0; color: var(--open); font-weight: 600; font-size: 0.9rem; }
 .status.closed { color: var(--closed); }

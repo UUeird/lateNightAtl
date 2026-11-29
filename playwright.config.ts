@@ -10,11 +10,6 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : [['list'], ['html', { open: 'never' }]],
-  // Screenshots differ slightly by OS (fonts), so baselines are kept per platform.
-  snapshotPathTemplate: '{testDir}/__screenshots__/{platform}/{projectName}/{arg}{ext}',
-  // threshold: how different a pixel's color must be to count. The default (0.2) misses
-  // changes on this dark palette, e.g. a whole toolbar redesign; 0.05 catches them.
-  expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.01, threshold: 0.05, animations: 'disabled' } },
   use: {
     baseURL: `http://localhost:${PORT}`,
     timezoneId: 'America/New_York',

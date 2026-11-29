@@ -45,6 +45,13 @@ test('P04 Directions and Call buttons show the address and number', { tag: ANY }
   await expect(page.locator('.place-info section')).not.toContainText('100 Example St'); // not repeated below
 });
 
+test('P04b place page names its types and cuisines, each with its emoji', { tag: ANY }, async ({ page }) => {
+  await page.goto('/places/night-owl-diner/');
+  const kinds = page.locator('.place-info .meta .kind');
+  await expect(kinds.first()).toHaveText('🍽️ Food');
+  await expect(kinds.filter({ hasText: 'Diner' })).toHaveText('🍳 Diner');
+});
+
 test('P05 place page shows "good to know" tags', { tag: ANY }, async ({ page }) => {
   await page.goto('/places/castleberry-late-lounge/');
   await expect(page.getByRole('list', { name: 'Good to know' }).getByRole('listitem')).toHaveText(['🎟️ Cover charge', '🔞 21+']);

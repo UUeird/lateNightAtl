@@ -49,6 +49,18 @@ function cardMeta(types: TypeKey[], cuisine: string[]) {
   const emoji = other.length ? TYPE_EMOJI[other[0]] : cuisineEmoji(cuisine[0]);
   return `${emoji} ${words.join(' · ')}`;
 }
+/**
+ * The same as emoji alone, for desktop, each named on hover. The place's main type (its
+ * first) goes in the card's corner; this is the rest: its other types, then its cuisines.
+ * Words that share an emoji share one ("🍳 American · Diner").
+ */
+function cardKinds(types: TypeKey[], cuisine: string[]) {
+  const kinds = new Map<string, string[]>();
+  const add = (emoji: string, word: string) => kinds.set(emoji, [...(kinds.get(emoji) ?? []), word]);
+  for (const t of types.slice(1)) add(TYPE_EMOJI[t], TYPES[t]);
+  for (const c of cuisine) add(cuisineEmoji(c), cap(c));
+  return [...kinds].map(([emoji, words]) => ({ emoji, label: words.join(' · ') }));
+}
 ---
 <Base fitScreen hasMap>
   <div class="toolbar" id="toolbar">
@@ -170,6 +182,8 @@ function cardMeta(types: TypeKey[], cuisine: string[]) {
         const pin = miniMapPoint(data.lng, data.lat);
         return (
           <li class="card" data-id={id}>
+            {/* Desktop: its main type, in the corner. */}
+            <span class="type-emoji kind-emoji" aria-hidden="true" data-tip={TYPES[data.type[0]]}>{TYPE_EMOJI[data.type[0]]}</span>
             <h2><a class="card-link" href={url(`places/${id}/`)}>{data.name}</a></h2>
             <p class="card-sub">
               {/* The status in full for screen readers; a compact pill on screen ("’til 2am"). */}
@@ -177,7 +191,9 @@ function cardMeta(types: TypeKey[], cuisine: string[]) {
               <span class="distance" data-distance></span>
               {/* Tags as emoji; the name shows on hover (desktop) and to screen readers. */}
               {data.tags.map((t) => <span class="tag-emoji" role="img" aria-label={TAGS[t]} data-tip={TAGS[t]}>{TAG_EMOJI[t]}</span>)}
+              {/* What it is: in words on phones; on desktop, emoji named on hover, less the main type in the corner (the words stay for screen readers). */}
               <span class="meta">{cardMeta(data.type, data.cuisine)}</span>
+              <span class="kinds" aria-hidden="true">{cardKinds(data.type, data.cuisine).map(({ emoji, label }) => <span class="kind-emoji" data-tip={label}>{emoji}</span>)}</span>
             </p>
             {/* Where it is in town, on a little map of the interstates. Phones: shows it on
                 the big map (behind the list). Desktop, where the big map is beside the list

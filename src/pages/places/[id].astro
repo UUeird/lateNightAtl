@@ -1,7 +1,7 @@
 ---
 import { getCollection, type CollectionEntry } from 'astro:content';
 import Base from '../../layouts/Base.astro';
-import { TAGS, TAG_EMOJI, typeLabel } from '../../data/taxonomy';
+import { TAGS, TAG_EMOJI, TYPES, TYPE_EMOJI, cuisineEmoji, typeLabel } from '../../data/taxonomy';
 import { DAYS, DAY_NAMES, formatDay, is24h } from '../../lib/hours';
 import { url } from '../../lib/url';
 import { appleDirectionsUrl, googleDirectionsUrl } from '../../lib/directions';
@@ -17,6 +17,11 @@ interface Props {
 const { place } = Astro.props;
 const p = place.data;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+// What it is, each with the emoji it has on list cards.
+const kinds = [
+  ...p.type.map((t) => ({ emoji: TYPE_EMOJI[t], text: TYPES[t] })),
+  ...p.cuisine.map((c) => ({ emoji: cuisineEmoji(c), text: cap(c) })),
+];
 const directions = googleDirectionsUrl(p.address); // switched to Apple Maps on Apple devices, below
 // The state and ZIP add little on a button: "229 Peachtree St NE, Atlanta".
 const shortAddress = p.address.replace(/,\s*GA\s+\d{5}(-\d{4})?$/, '');
@@ -50,7 +55,7 @@ const verified = new Date(`${p.lastVerified}T12:00:00`).toLocaleDateString('en-U
     <div class="place-info">
       <p class="back"><a href={url()}>← All places</a></p>
       <h1>{p.name}</h1>
-      <p class="meta">{[typeLabel(p.type), ...p.cuisine.map(cap)].join(' · ')} <span class="area">{p.area}</span></p>
+      <p class="meta">{kinds.map(({ emoji, text }, i) => <>{i > 0 && ' · '}<span class="kind"><span aria-hidden="true">{emoji}</span> {text}</span></>)} <span class="area">{p.area}</span></p>
       {p.tags.length > 0 && (
         <ul class="tags" aria-label="Good to know">
           {p.tags.map((t) => <li class="tag"><span aria-hidden="true">{TAG_EMOJI[t]}</span> {TAGS[t]}</li>)}

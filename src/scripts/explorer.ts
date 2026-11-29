@@ -690,6 +690,15 @@ export function initExplorer() {
   // the big map is beside the list (and hovering the card already lights its dot): the
   // place's page, like the rest of the card.
   list.addEventListener('click', async (e) => {
+    // Emoji sit above the card's link to be hovered: pass their clicks on to it, along
+    // with any key held (so Ctrl/Cmd still opens a new tab).
+    const emoji = (e.target as HTMLElement).closest('.tag-emoji, .kind-emoji');
+    if (emoji) {
+      const { ctrlKey, metaKey, shiftKey } = e;
+      const link = emoji.closest('.card')!.querySelector('.card-link')!;
+      link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey, metaKey, shiftKey }));
+      return;
+    }
     const id = (e.target as HTMLElement).closest<HTMLElement>('[data-locate]')?.dataset.locate;
     if (!id) return;
     if (!isPhone()) {

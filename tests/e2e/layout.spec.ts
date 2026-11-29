@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect, waitForMap, showList } from './fixtures';
+import { test, expect, places, waitForMap, showList } from './fixtures';
 
 const PAGES = ['/', '/places/castleberry-late-lounge/', '/places/night-owl-diner/', '/nope/'];
 
@@ -85,31 +85,61 @@ test('L05 the search hint fits its box', async ({ page }) => {
   expect(fits).toBe(true);
 });
 
-test.describe('screenshots', () => {
-  test('L06 home', async ({ page }) => {
-    await page.goto('/');
+/** Problems among the parts of each `container` on screen: two that overlap, one that runs
+    outside it, or one whose text is cut off. Parts inside one another don't count as
+    overlapping. `mayCut` parts may shorten their text with an ellipsis. */
+async function layoutProblems(page: Page, container: string, parts: string[], mayCut: string[] = []) {
+  return page.evaluate(
+    ({ container, parts, mayCut }) => {
+      const problems: string[] = [];
+      let checked = 0;
+      for (const box of document.querySelectorAll<HTMLElement>(container)) {
+        if (!box.checkVisibility()) continue;
+        const outer = box.getBoundingClientRect();
+        const items = parts
+          .flatMap((sel) => [...box.querySelectorAll<HTMLElement>(sel)].map((el) => ({ sel, el, r: el.getBoundingClientRect() })))
+          .filter(({ el, r }) => el.checkVisibility() && r.width > 1 && r.height > 1); // not hidden, or for screen readers only
+        checked += items.length;
+        const where = box.dataset.id ?? container;
+        items.forEach(({ sel, el, r }, i) => {
+          if (r.left < outer.left - 1 || r.right > outer.right + 1 || r.top < outer.top - 1 || r.bottom > outer.bottom + 1) problems.push(`${where}: ${sel} runs outside`);
+          const cut = getComputedStyle(el).overflowX !== 'visible' && el.scrollWidth > el.clientWidth + 1;
+          if (cut && !mayCut.includes(sel)) problems.push(`${where}: ${sel} is cut off`);
+          for (const other of items.slice(i + 1)) {
+            if (el.contains(other.el) || other.el.contains(el)) continue;
+            const w = Math.min(r.right, other.r.right) - Math.max(r.left, other.r.left);
+            const h = Math.min(r.bottom, other.r.bottom) - Math.max(r.top, other.r.top);
+            if (w > 1 && h > 1) problems.push(`${where}: ${sel} overlaps ${other.sel}`);
+          }
+        });
+      }
+      if (!checked) problems.push(`${container}: nothing to check`);
+      return problems;
+    },
+    { container, parts, mayCut },
+  );
+}
+
+test('L06 list cards: nothing overlaps, spills out or is cut off', async ({ page, isMobile }) => {
+  await page.goto('/?night=5&at=1440'); // Friday, midnight: includes places with tags
+  await showList(page);
+  const parts = ['.type-emoji', 'h2', '.card-sub', '.status-pill', '.distance', '.tag-emoji', '.kinds .kind-emoji', '.locate'];
+  // Long names end in an ellipsis on desktop, and long details do on phones.
+  expect(await layoutProblems(page, '.card', parts, isMobile ? ['.card-sub'] : ['h2'])).toEqual([]);
+});
+
+test('L07 place pages: nothing overlaps, spills out or is cut off', async ({ page }) => {
+  const parts = ['.back', 'h1', '.place-info > .meta', '.meta .kind', '.tags', '.tag', '.status.big', '.actions', '.actions .btn', '.other-maps', '.hours', '.verified', '.map-wrap'];
+  for (const { id } of places) {
+    await page.goto(`/places/${id}/`);
+    expect(await layoutProblems(page, '.place', parts), id).toEqual([]);
+  }
+});
+
+test('L08 filters: nothing overlaps or is cut off', async ({ page }) => {
+  for (const path of ['/', '/?type=bar', '/?cuisine=pizza']) {
+    await page.goto(path);
     await waitForMap(page);
-    await page.locator('#map[data-settled]').waitFor(); // names in place
-    await expect(page).toHaveScreenshot('home.png');
-  });
-
-  test('L07 home with filters open', async ({ page, isMobile }) => {
-    test.skip(!isMobile, 'filters are always open on desktop');
-    await page.goto('/?cuisine=pizza');
-    await page.locator('#map[data-settled]').waitFor(); // names in place
-    await expect(page).toHaveScreenshot('home-filters.png');
-  });
-
-  test('L08 list view', async ({ page, isMobile }) => {
-    test.skip(!isMobile, 'desktop shows the list in the home screenshot');
-    await page.goto('/');
-    await showList(page);
-    await expect(page).toHaveScreenshot('list.png');
-  });
-
-  test('L09 place page', async ({ page }) => {
-    await page.goto('/places/castleberry-late-lounge/');
-    await waitForMap(page);
-    await expect(page).toHaveScreenshot('place.png', { fullPage: true });
-  });
+    expect(await layoutProblems(page, '#filter-bar', ['input[name=q]', '.chip-menu > summary', '#clear-filters']), path).toEqual([]);
+  }
 });

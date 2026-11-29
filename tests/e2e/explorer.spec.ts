@@ -280,6 +280,33 @@ test('E11 tags show on cards and are searchable', { tag: ANY }, async ({ page })
   await expect.poll(() => visibleNames(page)).toEqual(['Castleberry Late Lounge (sample)']);
 });
 
+test('E11b desktop cards show types and cuisines as emoji, named on hover; a click still opens the place', async ({ page, isMobile }) => {
+  await page.goto('/');
+  if (isMobile) await showList(page);
+  const card = page.locator('.card[data-id=night-owl-diner]');
+  await card.scrollIntoViewIfNeeded();
+  if (isMobile) {
+    await expect(card.locator('.kinds')).toBeHidden(); // phones keep the words
+    await expect(card.locator('.type-emoji')).toBeHidden();
+    expect((await card.locator('.meta').boundingBox())!.width).toBeGreaterThan(20);
+    return;
+  }
+  expect((await card.locator('.meta').boundingBox())!.width).toBeLessThanOrEqual(1); // words: screen readers only
+  const type = card.locator('.type-emoji'); // main type: top left, before the name
+  await expect(type).toHaveText('🍽️');
+  await expect(type).toHaveAttribute('data-tip', 'Food');
+  const corner = (await type.boundingBox())!;
+  const name = (await card.locator('h2').boundingBox())!;
+  expect(corner.x + corner.width).toBeLessThanOrEqual(name.x);
+  expect(Math.abs(corner.y + corner.height / 2 - (name.y + name.height / 2))).toBeLessThan(4);
+  const kind = card.locator('.kinds .kind-emoji').first(); // the rest: in the body
+  await expect(kind).toBeVisible();
+  await kind.hover();
+  await expect(page.locator('.tooltip')).toHaveText((await kind.getAttribute('data-tip'))!);
+  await kind.click();
+  await expect(page).toHaveURL(/\/places\/night-owl-diner\/$/);
+});
+
 test('E12 search and empty state', { tag: ANY }, async ({ page }) => {
   await page.goto('/');
   await searchFor(page, 'pizza');

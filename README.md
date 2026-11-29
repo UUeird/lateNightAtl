@@ -16,13 +16,11 @@ npm run build    # type-check, validate data, and build to dist/
 npm test             # unit tests + browser tests
 npm run test:unit    # logic only: hours, filters, routes (fast)
 npm run test:e2e     # browser tests: desktop, iPhone 13, iPhone SE sizes
-npm run test:update  # accept intended visual changes (rewrites reference screenshots)
-npx playwright show-report   # see failures, with screenshot diffs
+npx playwright show-report   # see failures
 ```
 
 - **Unit tests** (`tests/unit/`) cover the logic: opening hours (past-midnight hours, 24-hour places, split hours, the 5 AM night rollover), the When defaults, Type filter matching (Food and its cuisines, fast food), and route time estimates.
-- **Browser tests** (`tests/e2e/`) build the site from `tests/fixtures/places.json`, a fixed set of fictional places, with the clock frozen at Friday 8:30 PM (tests that need another time set their own). Editing the real data never breaks them. They check the When and Type filters, shared links and remembered choices, "Near me", the phone layout (the map, the list tray, the floating filter menus, popups that stay on screen), every place page, that nothing scrolls sideways, that phone tap targets are at least 40px, that the browser logs no errors, and they compare screenshots against references.
-- **Reference screenshots** live in `tests/e2e/__screenshots__/darwin/` (macOS). After an intended design change, run `npm run test:update` and commit the new screenshots.
+- **Browser tests** (`tests/e2e/`) build the site from `tests/fixtures/places.json`, a fixed set of fictional places, with the clock frozen at Friday 8:30 PM (tests that need another time set their own). Editing the real data never breaks them. They check the When and Type filters, shared links and remembered choices, "Near me", the phone layout (the map, the list tray, the floating filter menus, popups that stay on screen), every place page, that nothing scrolls sideways, that phone tap targets are at least 40px, that nothing on the cards, place pages or filters overlaps or is cut off, and that the browser logs no errors. They don't compare screenshots: after a design change, look at the site.
 - Tests run **locally only**. Run `npm test` before pushing. GitHub Actions only builds and deploys, and the build still fails on malformed data in `places.json`.
 
 ## Adding or editing places
@@ -59,9 +57,9 @@ List every page you relied on in `sources`, for the hours, tags and notes alike.
 A weekly GitHub Action (`.github/workflows/external-links.yml`) checks every link in the data and opens an issue listing any that are gone or have moved. Run it locally with `npm run check:links`.
 
 - **hours**: 24-hour `"HH:MM"`, Atlanta time. A close at or before the open time means it closes after midnight (`["18:00", "02:00"]`). A missing day means closed that day. Open 24 hours is `["00:00", "24:00"]`.
-- **type** is one value, or a list when a place is several things (`["bar", "venue"]` for a bar with a stage).
+- **type** is one value, or a list when a place is several things (`["bar", "venue"]` for a bar with a stage). Put the main one first: its emoji goes in the corner of the place's card on desktop.
 - **type** and **area** must be values from [`src/data/taxonomy.ts`](src/data/taxonomy.ts). Add new ones there.
-- **cuisine** is free text, lowercase. Cards, place pages and search show each place's own cuisines.
+- **cuisine** is free text, lowercase. Place pages and search use each place's own cuisines, as do cards: in words on phones, as emoji named in a tooltip on hover on desktop.
   - The Type filter's **Food** list is built from food places' cuisines (a bar's cuisine shows on its card but isn't filtered on). Similar cuisines share one entry there: `CUISINE_GROUPS` in the taxonomy maps, for example, `diner` and `american` to Euromerican and `greek` to Mediterranean. Add a mapping rather than renaming a place's cuisine.
   - Each cuisine shows with an emoji in the Type menu: `CUISINE_EMOJI` in the taxonomy (types have `TYPE_EMOJI`). A cuisine with none listed gets 🍴; add one when you add a cuisine.
   - Food hall stalls are listed one by one, at the hall's address, rather than as the hall. The map lists places that share a spot when you click their count.

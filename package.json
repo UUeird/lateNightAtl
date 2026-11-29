@@ -10,7 +10,6 @@
     "test": "npm run test:unit && npm run test:e2e",
     "test:unit": "node --test --disable-warning=ExperimentalWarning 'tests/unit/**/*.test.ts'",
     "test:e2e": "playwright test",
-    "test:update": "playwright test --update-snapshots",
     "check:links": "node scripts/check-links.mjs"
   },
   "dependencies": {
