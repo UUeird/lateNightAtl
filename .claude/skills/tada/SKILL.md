@@ -23,7 +23,7 @@ source of truth. Always read the live board.
 3. **Pick what to work on within the story.**
    - If the story has any **tasks (subtasks) marked `in-progress`**, prioritize
      those — work the in-progress task(s) first.
-   - Otherwise take the story as a whole (work its `todo` subtasks in order). If the story has no subtasks, work the story itself. If the story has a subtask that looks too complex to complete in one session, ask for guidance before starting.
+   - Otherwise take the story as a whole (work its `planned` subtasks in order). If the story has no subtasks, work the story itself. If the story has a subtask that looks too complex to complete in one session, ask for guidance before starting.
 
 4. **Mark it In Progress, then start.** Briefly state which story (and subtask,
    if any) you're picking up, and move it to In Progress before beginning
