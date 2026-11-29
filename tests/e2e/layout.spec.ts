@@ -132,7 +132,7 @@ test('L07 place pages: nothing overlaps, spills out or is cut off', async ({ pag
   // Desktop: the map lies outside the details column (see L09), which scrolls; a tall
   // window shows all of it at once.
   if (!isMobile) await page.setViewportSize({ width: 1280, height: 1600 });
-  const parts = ['.back', 'h1', '.place-info > .meta', '.meta .kind', '.tags', '.tag', '.status.big', '.actions', '.actions .btn', '.other-maps', '.hours', '.verified', ...(isMobile ? ['.map-wrap'] : [])];
+  const parts = ['.back', 'h1', '.place-info .area', '.kind-pills', '.kind-pills .kind', '.tags', '.tag', '.status.big', '.actions', '.actions .btn', '.other-maps', '.hours', '.verified', ...(isMobile ? ['.map-wrap'] : [])];
   for (const { id } of places) {
     await page.goto(`/places/${id}/`);
     expect(await layoutProblems(page, isMobile ? '.place' : '.place-info', parts), id).toEqual([]);
@@ -164,11 +164,26 @@ test('L09 desktop place pages: the map fills the window beside the details', asy
   }
 });
 
-test('L10 desktop place pages: cuisines sit on a line below the type', async ({ page, isMobile }) => {
-  test.skip(isMobile, 'desktop-only');
+test('L10 place pages: the back button beside the title, then the neighborhood, type pills and cuisine pills on lines of their own', async ({ page }) => {
   await page.goto('/places/night-owl-diner/');
-  const type = (await page.locator('.main-kinds').boundingBox())!;
-  const cuisines = (await page.locator('.sub-kinds').boundingBox())!;
-  expect(cuisines.y).toBeGreaterThanOrEqual(type.y + type.height - 1);
-  expect(Math.abs(cuisines.x - type.x)).toBeLessThanOrEqual(1);
+  const box = async (sel: string) => (await page.locator(sel).first().boundingBox())!;
+  const [back, title, area, types, cuisines] = [await box('.back'), await box('h1'), await box('.place-info .area'), await box('.main-kinds .kind'), await box('.sub-kinds .kind')];
+  expect(back.x + back.width).toBeLessThanOrEqual(title.x);
+  expect(Math.abs(area.x - title.x), 'neighborhood under the title').toBeLessThanOrEqual(1);
+  for (const [above, below] of [[title, area], [area, types], [types, cuisines]]) {
+    expect(below.y).toBeGreaterThanOrEqual(above.y + above.height - 1);
+  }
+  for (const pill of [types, cuisines]) expect(Math.abs(pill.x - back.x)).toBeLessThanOrEqual(1);
+});
+
+test('L11 place pages: the logo is an icon, named for screen readers; it and the back button go home', async ({ page }) => {
+  for (const name of ['Late Night ATL', 'All places']) {
+    await page.goto('/places/night-owl-diner/');
+    const link = page.getByRole('link', { name, exact: true });
+    await expect(link).toHaveText('');
+    const { width, height } = (await link.boundingBox())!;
+    expect(Math.min(width, height)).toBeGreaterThanOrEqual(40);
+    await link.click();
+    await expect(page).toHaveURL(/:\d+\/(\?|$)/);
+  }
 });
