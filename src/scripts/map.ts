@@ -140,11 +140,16 @@ const EDGE_INSET_PX = 4;
     in once it's a little further inside (so one resting on the line doesn't flicker), in px. */
 const FADE_OUT_PX = 12;
 const FADE_IN_PX = 18;
-const FADE_MS = 200; // as .map-name's transition in CSS
-/** How fast a name glides to a new side of its dot: most of the way in three of these. */
-const GLIDE_MS = 60;
+const FADE_MS = 300; // as .map-name's transition in CSS
+/** A name glides to a new side of its dot over this long, the further the longer, in ms. */
+const GLIDE_MIN_MS = 400;
+const GLIDE_MAX_MS = 900;
+const GLIDE_MS_PER_PX = 2.5;
+/** The fastest the screen's edge moves a name directly, in px a second. A quick flick asks
+    for more: the name falls behind and glides after it. */
+const PUSH_SPEED = 450;
 /** The most a glide advances in one go, so a slow frame doesn't make it jump. */
-const MAX_STEP_MS = 24;
+const MAX_STEP_MS = 32;
 /** Clearance between names: to stay where it is, and (more, so it doesn't flicker) to move
     somewhere new or appear. */
 const STAY_PAD_PX = 1;
@@ -314,6 +319,7 @@ export function placeLabels(
     const floating = [...document.querySelectorAll<HTMLElement>('[data-map-overlay]')]
       .filter((el) => el.offsetParent !== null || getComputedStyle(el).position === 'fixed')
       .map((el) => el.getBoundingClientRect());
+    const before = JSON.stringify(overlayRects);
     overlayRects = [
       ...['top-left', 'top-right', 'bottom-left', 'bottom-right'].flatMap((c) => corner(`.maplibregl-ctrl-${c} > .maplibregl-ctrl`)),
       ...floating,
@@ -326,6 +332,7 @@ export function placeLabels(
         bottom: Math.min(h.height, r.bottom - h.top + OVERLAY_PAD_PX),
       }))
       .filter((r) => r.right - r.left >= 1 && r.bottom - r.top >= 1);
+    if (JSON.stringify(overlayRects) !== before && !map.isMoving()) afresh = true; // a button came or went
     return overlayRects;
   };
   let overlayRects: Rect[] = [];
@@ -372,6 +379,9 @@ export function placeLabels(
     /** Where it's going on its track, and how far behind that it's drawn (while gliding). */
     s: number;
     behind: number;
+    /** The glide's speed, in px a ms, and the furthest behind it has been. */
+    speed: number;
+    far: number;
     shown: boolean;
     hiddenAt: number;
     /** Its dot is off the visible map. */
@@ -395,12 +405,29 @@ export function placeLabels(
     el.addEventListener('click', () => setTimeout(() => on.click(point.id)));
     el.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && on.hover(point.id));
     el.addEventListener('pointerleave', (e) => e.pointerType === 'mouse' && on.hover(null));
-    return { point, el, size: { w: 0, h: 0 }, home: HOMES[0], s: 0, behind: 0, shown: false, hiddenAt: 0, off: true };
+    return { point, el, size: { w: 0, h: 0 }, home: HOMES[0], s: 0, behind: 0, speed: 0, far: 0, shown: false, hiddenAt: 0, off: true };
   };
 
   const namesShowing = () =>
     names.filter((n) => n.shown).map((n) => boxAt(n.size, map.project(n.point.at), n.s));
 
+  /** One step of a glide: a spring with no bounce, so it starts and stops softly, and a
+      change of course midway doesn't show. */
+  const glide = (n: Name, dt: number) => {
+    n.far = Math.max(n.far, Math.abs(n.behind));
+    const rate = 6 / Math.min(GLIDE_MAX_MS, GLIDE_MIN_MS + n.far * GLIDE_MS_PER_PX);
+    const c = n.speed + rate * n.behind;
+    const e = Math.exp(-rate * dt);
+    n.behind = (n.behind + c * dt) * e;
+    n.speed = (n.speed - rate * c * dt) * e;
+    if (stillMotion.matches || (Math.abs(n.behind) < 0.5 && Math.abs(n.speed) < 0.02)) n.behind = n.speed = n.far = 0;
+  };
+  /** Before moving from `n.s` to `s`: whatever is too fast is left to the glide. */
+  const follow = (n: Name, s: number, dt: number) => {
+    const move = around(n.size, n.s, s);
+    const most = (PUSH_SPEED * dt) / 1000;
+    if (!stillMotion.matches && Math.abs(move) > most) n.behind -= move - Math.sign(move) * most;
+  };
   let drawnAt = performance.now();
   let glideFrame = 0;
   // Placed afresh, in list order, rather than staying put: when the results or the zoom
@@ -410,7 +437,7 @@ export function placeLabels(
   let placedZoom = NaN;
   const layout = () => {
     const now = performance.now();
-    const decay = stillMotion.matches ? 0 : Math.exp(-Math.min(MAX_STEP_MS, now - drawnAt) / GLIDE_MS);
+    const dt = Math.min(MAX_STEP_MS, now - drawnAt);
     drawnAt = now;
     const host = map.getContainer().getBoundingClientRect();
     const visible = (inset: number): Rect => ({
@@ -440,7 +467,7 @@ export function placeLabels(
     const fresh = afresh;
     afresh = !settled;
     for (const n of fresh ? names : [...names.filter((n) => n.shown), ...names.filter((n) => !n.shown)]) {
-      n.behind = Math.abs(n.behind * decay) < 0.5 ? 0 : n.behind * decay;
+      glide(n, dt);
       const at = map.project(n.point.at);
       const area = n.off ? inner : outer;
       n.off = at.x < area.left || at.x > area.right || at.y < area.top || at.y > area.bottom;
@@ -454,9 +481,15 @@ export function placeLabels(
       let s: number | null = null;
       if (visibleZoom && !n.off && alone.has(n.point.id)) {
         const fading = !n.shown && now - n.hiddenAt <= FADE_MS;
-        if (n.shown && !fresh) s = fits(n.home, STAY_PAD_PX);
+        if (n.shown && !fresh) {
+          s = fits(n.home, STAY_PAD_PX);
+          if (s !== null) follow(n, s, dt);
+        }
         // Still fading out: back where it was, or once it's gone, wherever there's room.
-        else if (fading) s = fits(n.home, MOVE_PAD_PX);
+        else if (fading) {
+          s = fits(n.home, MOVE_PAD_PX);
+          if (s !== null) follow(n, s, dt);
+        }
         if (fading) gliding = true;
         if (fading && fresh) afresh = true; // try again once it's gone
         if (s === null && !fading) {
@@ -470,7 +503,7 @@ export function placeLabels(
         }
       }
       if (s !== null) {
-        if (!n.shown && now - n.hiddenAt > FADE_MS) n.behind = 0; // appears in place
+        if (!n.shown && now - n.hiddenAt > FADE_MS) n.behind = n.speed = n.far = 0; // appears in place
         n.s = s;
         placed.push(boxAt(n.size, at, s));
       } else if (n.shown) {
@@ -482,20 +515,22 @@ export function placeLabels(
       if (!n.shown) {
         if (now - n.hiddenAt > FADE_MS) continue;
         // Pushed by the edge as before, so it doesn't stop dead.
-        n.s = positionFor(n.home, n.size, at, view);
+        const s = positionFor(n.home, n.size, at, view);
+        follow(n, s, dt);
+        n.s = s;
       }
       gliding ||= n.behind !== 0;
       const p = pointAt(n.size, n.s + n.behind);
       let x = at.x + p.x - n.size.w / 2;
       let y = at.y + p.y - n.size.h / 2;
       // Gliding round can swing past the edge: kept on screen meanwhile.
-      if (n.shown) {
-        x = Math.max(view.left, Math.min(view.right - n.size.w, x));
-        y = Math.max(view.top, Math.min(view.bottom - n.size.h, y));
-      }
+      x = Math.max(view.left, Math.min(view.right - n.size.w, x));
+      y = Math.max(view.top, Math.min(view.bottom - n.size.h, y));
       if (!map.isMoving() && !n.behind) [x, y] = [Math.round(x), Math.round(y)]; // sharp at rest
       n.el.style.transform = `translate(${x}px, ${y}px)`;
     }
+    layer.classList.toggle('is-moving', gliding || map.isMoving());
+    if (settled && !gliding && !afresh) map.getContainer().dataset.settled = ''; // for tests
     if (gliding && !glideFrame) glideFrame = requestAnimationFrame(() => ((glideFrame = 0), layout()));
   };
   map.on('move', layout);
@@ -509,7 +544,6 @@ export function placeLabels(
     settled = true;
     afresh = true; // once more, and again after any fades (see layout)
     layout();
-    map.getContainer().dataset.settled = ''; // for tests
   });
   map.on('resize', () => ((afresh = true), layout()));
 

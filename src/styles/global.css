@@ -80,6 +80,7 @@ main { max-width: 1280px; margin: 0 auto; padding: 0 16px; }
   body.fit-screen { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
   .fit-screen main { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; }
   .fit-screen .site-header { width: 100%; }
+  .fit-screen main, .fit-screen .site-header { max-width: none; } /* the map gets the whole window */
   .fit-screen .toolbar { position: static; }
   .fit-screen .empty { grid-area: list; align-self: start; } /* shown only when the list is empty */
   .fit-screen .explorer {
@@ -637,10 +638,12 @@ fieldset.menu-panel::before {
   font-size: 12.5px; font-weight: 700; line-height: 1.25; text-align: center; text-wrap: balance;
   color: var(--text);
   -webkit-text-stroke: 3.6px #14162a; paint-order: stroke fill;
-  opacity: 0; will-change: transform;
-  transition: opacity 0.2s;
+  opacity: 0;
+  transition: opacity 0.3s;
   user-select: none; -webkit-user-select: none;
 }
+/* Only while moving: a kept layer leaves the text soft, drawn for where it was. */
+.map-names.is-moving .map-name { will-change: transform; }
 .map-name.is-shown { opacity: 1; pointer-events: auto; cursor: pointer; }
 .map-name.is-hover { color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .map-name { transition: none; } }

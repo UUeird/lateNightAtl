@@ -648,12 +648,13 @@ test.describe('phones', () => {
   });
 
   test('E24g dragging the map, names stay on it and slide round their dots without jumping', async ({ page }) => {
+    test.slow(); // long drags, frame by frame
     await page.goto('/?type=all');
     await waitForMap(page);
     await expect(page.locator('.map-name.is-shown').first()).toBeVisible();
     await page.evaluate(() => {
       const last = new Map<string, { x: number; y: number; t: number }>();
-      const seen = { frames: 0, names: 0, moved: 0, hidden: new Set<string>(), bad: [] as string[] };
+      const seen = { frames: 0, names: 0, moved: 0, most: 0, hidden: new Set<string>(), bad: [] as string[] };
       (window as any).seen = seen;
       const look = (t: number) => {
         seen.frames++;
@@ -677,7 +678,8 @@ test.describe('phones', () => {
             const step = Math.hypot(now.x - was.x, now.y - was.y);
             if (step > 1) seen.moved++;
             // A frame's slide or glide is a part of the way round; a jump is all of it.
-            if (step > r.width * 0.75 && t - was.t < 34) seen.bad.push(`${id} jumped ${step}`);
+            if (t - was.t < 34) seen.most = Math.max(seen.most, step);
+            if (step > r.width * 0.5 && t - was.t < 34) seen.bad.push(`${id} jumped ${step}`);
           }
           last.set(id, now);
         }
@@ -694,7 +696,7 @@ test.describe('phones', () => {
       const s = (window as any).seen;
       return { ...s, hidden: s.hidden.size };
     });
-    expect(seen.bad).toEqual([]);
+    expect(seen.bad, `fastest: ${seen.most}px in a frame`).toEqual([]);
     expect(seen.moved).toBeGreaterThan(0); // names did slide
     expect(seen.hidden).toBeGreaterThan(0); // and leave with their dots
   });
