@@ -4,7 +4,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { MAP_STYLE_URL, type LngLat } from '../lib/geo';
 import { partialLine } from '../lib/route';
-import { HOMES, around, boxAt, inside, overlaps, pointAt, positionFor, type Home, type Rect, type Size } from '../lib/labels';
+import { HOMES, boxAt, inside, length, minus, nearest, offsetFor, overlaps, plus, type Home, type Rect, type Size, type XY } from '../lib/labels';
 
 export type { LngLat };
 
@@ -141,7 +141,7 @@ const EDGE_INSET_PX = 4;
 const FADE_OUT_PX = 12;
 const FADE_IN_PX = 18;
 const FADE_MS = 300; // as .map-name's transition in CSS
-/** A name glides to a new side of its dot over this long, the further the longer, in ms. */
+/** A name glides to a new spot by its dot over this long, the further the longer, in ms. */
 const GLIDE_MIN_MS = 400;
 const GLIDE_MAX_MS = 900;
 const GLIDE_MS_PER_PX = 2.5;
@@ -160,6 +160,8 @@ const BUBBLE_CLEAR_PX = 16;
 /** How often, while moving, the map is told where names are, to keep its own clear. */
 const RESERVE_MS = 150;
 
+const ZERO: Readonly<XY> = { x: 0, y: 0 };
+
 export interface LabelPoint {
   /** The place's id: what a click or hover on its name reports. */
   id: string;
@@ -170,10 +172,10 @@ export interface LabelPoint {
 /**
  * Place names beside the dots, once zoomed in: HTML elements, like the dots, placed here
  * (see lib/labels.ts). A name rests on the first side of its dot that's free, keeping clear
- * of other names, dots and what floats over the map. The screen's edges push it round its
- * dot as the map moves; to make room for anything else it glides round; and if there's no
- * room at all it fades out. Names already showing keep their place over ones that aren't;
- * otherwise earlier points win a contested spot, so pass them in list order.
+ * of other names, dots and what floats over the map. When it no longer fits there (the
+ * screen's edge reached it, say) it glides straight to the nearest free spot, across its dot
+ * if that's the way; and if there's no room at all it fades out. Names already showing keep
+ * their place over ones that aren't; otherwise earlier points win a contested spot, so pass them in list order.
  * The map's own labels keep off the names, dots and overlays: each is reserved as an
  * invisible box in the map (these update a moment late while it moves).
  */
@@ -376,11 +378,11 @@ export function placeLabels(
     el: HTMLElement;
     size: Size;
     home: Home;
-    /** Where it's going on its track, and how far behind that it's drawn (while gliding). */
-    s: number;
-    behind: number;
+    /** Where it's going, from its dot, and how far from that it's drawn (while gliding). */
+    offset: XY;
+    behind: XY;
     /** The glide's speed, in px a ms, and the furthest behind it has been. */
-    speed: number;
+    speed: XY;
     far: number;
     shown: boolean;
     hiddenAt: number;
@@ -405,28 +407,38 @@ export function placeLabels(
     el.addEventListener('click', () => setTimeout(() => on.click(point.id)));
     el.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && on.hover(point.id));
     el.addEventListener('pointerleave', (e) => e.pointerType === 'mouse' && on.hover(null));
-    return { point, el, size: { w: 0, h: 0 }, home: HOMES[0], s: 0, behind: 0, speed: 0, far: 0, shown: false, hiddenAt: 0, off: true };
+    return { point, el, size: { w: 0, h: 0 }, home: HOMES[0], offset: { ...ZERO }, behind: { ...ZERO }, speed: { ...ZERO }, far: 0, shown: false, hiddenAt: 0, off: true };
   };
 
   const namesShowing = () =>
-    names.filter((n) => n.shown).map((n) => boxAt(n.size, map.project(n.point.at), n.s));
+    names.filter((n) => n.shown).map((n) => boxAt(n.size, map.project(n.point.at), n.offset));
 
   /** One step of a glide: a spring with no bounce, so it starts and stops softly, and a
       change of course midway doesn't show. */
   const glide = (n: Name, dt: number) => {
-    n.far = Math.max(n.far, Math.abs(n.behind));
+    n.far = Math.max(n.far, length(n.behind));
     const rate = 6 / Math.min(GLIDE_MAX_MS, GLIDE_MIN_MS + n.far * GLIDE_MS_PER_PX);
-    const c = n.speed + rate * n.behind;
     const e = Math.exp(-rate * dt);
-    n.behind = (n.behind + c * dt) * e;
-    n.speed = (n.speed - rate * c * dt) * e;
-    if (stillMotion.matches || (Math.abs(n.behind) < 0.5 && Math.abs(n.speed) < 0.02)) n.behind = n.speed = n.far = 0;
+    for (const k of ['x', 'y'] as const) {
+      const c = n.speed[k] + rate * n.behind[k];
+      n.behind[k] = (n.behind[k] + c * dt) * e;
+      n.speed[k] = (n.speed[k] - rate * c * dt) * e;
+    }
+    if (stillMotion.matches || (length(n.behind) < 0.5 && length(n.speed) < 0.02)) stopGlide(n);
   };
-  /** Before moving from `n.s` to `s`: whatever is too fast is left to the glide. */
-  const follow = (n: Name, s: number, dt: number) => {
-    const move = around(n.size, n.s, s);
+  const stopGlide = (n: Name) => {
+    n.behind = { ...ZERO };
+    n.speed = { ...ZERO };
+    n.far = 0;
+  };
+  /** Before moving from `n.offset` to `to`: whatever is too fast is left to the glide. */
+  const follow = (n: Name, to: XY, dt: number) => {
+    const move = minus(to, n.offset);
+    const d = length(move);
     const most = (PUSH_SPEED * dt) / 1000;
-    if (!stillMotion.matches && Math.abs(move) > most) n.behind -= move - Math.sign(move) * most;
+    if (stillMotion.matches || d <= most) return;
+    const left = 1 - most / d;
+    n.behind = minus(n.behind, { x: move.x * left, y: move.y * left });
   };
   let drawnAt = performance.now();
   let glideFrame = 0;
@@ -471,62 +483,64 @@ export function placeLabels(
       const at = map.project(n.point.at);
       const area = n.off ? inner : outer;
       n.off = at.x < area.left || at.x > area.right || at.y < area.top || at.y > area.bottom;
-      const fits = (home: Home, pad: number): number | null => {
-        const s = positionFor(home, n.size, at, view);
-        const r = boxAt(n.size, at, s);
+      const fits = (home: Home, pad: number): XY | null => {
+        const to = offsetFor(home, n.size, at, view);
+        const r = boxAt(n.size, at, to);
         if (!inside(r, view)) return null;
         if (blocks.some((b) => b.id !== n.point.id && overlaps(r, b.r, pad === STAY_PAD_PX ? 0 : 2))) return null;
-        return placed.some((o) => overlaps(r, o, pad)) ? null : s;
+        return placed.some((o) => overlaps(r, o, pad)) ? null : to;
       };
-      let s: number | null = null;
+      let to: XY | null = null;
       if (visibleZoom && !n.off && alone.has(n.point.id)) {
         const fading = !n.shown && now - n.hiddenAt <= FADE_MS;
         if (n.shown && !fresh) {
-          s = fits(n.home, STAY_PAD_PX);
-          if (s !== null) follow(n, s, dt);
+          to = fits(n.home, STAY_PAD_PX);
+          if (to !== null) follow(n, to, dt);
         }
         // Still fading out: back where it was, or once it's gone, wherever there's room.
         else if (fading) {
-          s = fits(n.home, MOVE_PAD_PX);
-          if (s !== null) follow(n, s, dt);
+          to = fits(n.home, MOVE_PAD_PX);
+          if (to !== null) follow(n, to, dt);
         }
         if (fading) gliding = true;
         if (fading && fresh) afresh = true; // try again once it's gone
-        if (s === null && !fading) {
-          for (const home of HOMES) {
-            if ((s = fits(home, MOVE_PAD_PX)) === null) continue;
+        if (to === null && !fading) {
+          // Already showing: the least of a move. Otherwise (or afresh) the best spot.
+          for (const home of n.shown && !fresh ? nearest(HOMES, n.offset, n.size, at, view) : HOMES) {
+            if ((to = fits(home, MOVE_PAD_PX)) === null) continue;
             // Moving to a new home: drawn where it was, then gliding there.
-            if (n.shown) n.behind = around(n.size, s, n.s + n.behind);
+            if (n.shown) n.behind = minus(plus(n.offset, n.behind), to);
             n.home = home;
             break;
           }
         }
       }
-      if (s !== null) {
-        if (!n.shown && now - n.hiddenAt > FADE_MS) n.behind = n.speed = n.far = 0; // appears in place
-        n.s = s;
-        placed.push(boxAt(n.size, at, s));
+      if (to !== null) {
+        if (!n.shown && now - n.hiddenAt > FADE_MS) stopGlide(n); // appears in place
+        n.offset = to;
+        placed.push(boxAt(n.size, at, to));
       } else if (n.shown) {
         n.hiddenAt = now;
       }
-      n.shown = s !== null;
+      n.shown = to !== null;
       n.el.classList.toggle('is-shown', n.shown);
       // A name fading out keeps following its dot until it's gone.
       if (!n.shown) {
         if (now - n.hiddenAt > FADE_MS) continue;
         // Pushed by the edge as before, so it doesn't stop dead.
-        const s = positionFor(n.home, n.size, at, view);
-        follow(n, s, dt);
-        n.s = s;
+        const to = offsetFor(n.home, n.size, at, view);
+        follow(n, to, dt);
+        n.offset = to;
       }
-      gliding ||= n.behind !== 0;
-      const p = pointAt(n.size, n.s + n.behind);
+      const behind = n.behind.x !== 0 || n.behind.y !== 0;
+      gliding ||= behind;
+      const p = plus(n.offset, n.behind);
       let x = at.x + p.x - n.size.w / 2;
       let y = at.y + p.y - n.size.h / 2;
-      // Gliding round can swing past the edge: kept on screen meanwhile.
+      // Mid-glide or fading, the edge can overtake it: kept on screen meanwhile.
       x = Math.max(view.left, Math.min(view.right - n.size.w, x));
       y = Math.max(view.top, Math.min(view.bottom - n.size.h, y));
-      if (!map.isMoving() && !n.behind) [x, y] = [Math.round(x), Math.round(y)]; // sharp at rest
+      if (!map.isMoving() && !behind) [x, y] = [Math.round(x), Math.round(y)]; // sharp at rest
       n.el.style.transform = `translate(${x}px, ${y}px)`;
     }
     layer.classList.toggle('is-moving', gliding || map.isMoving());
