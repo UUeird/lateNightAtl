@@ -348,6 +348,7 @@ export function initExplorer() {
     });
     for (const [id, m] of markers) {
       const el = m.getElement();
+      el.dataset.id = id;
       el.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && highlight(id));
       el.addEventListener('pointerleave', (e) => e.pointerType === 'mouse' && lit === id && highlight(null));
     }

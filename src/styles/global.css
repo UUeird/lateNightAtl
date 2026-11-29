@@ -629,6 +629,21 @@ fieldset.menu-panel::before {
 .map-dot-place:focus-visible { outline: none; }
 .map-dot-place.not-yet::after { opacity: 0.45; }
 .map-dot-place:focus-visible::after { box-shadow: 0 0 0 3px #fff; }
+/* Place names, positioned in map.ts. The halo is an outline painted under the letters. */
+.map-names { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.map-name {
+  position: absolute; top: 0; left: 0;
+  width: max-content; max-width: 14em;
+  font-size: 12.5px; font-weight: 700; line-height: 1.25; text-align: center; text-wrap: balance;
+  color: var(--text);
+  -webkit-text-stroke: 3.6px #14162a; paint-order: stroke fill;
+  opacity: 0; will-change: transform;
+  transition: opacity 0.2s;
+  user-select: none; -webkit-user-select: none;
+}
+.map-name.is-shown { opacity: 1; pointer-events: auto; cursor: pointer; }
+.map-name.is-hover { color: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .map-name { transition: none; } }
 /* Dots too close together to name: hidden, and shown as one count bubble instead. */
 .map-dot-place.is-grouped { visibility: hidden; pointer-events: none; }
 .map-cluster {

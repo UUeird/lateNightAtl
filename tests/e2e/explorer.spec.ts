@@ -647,19 +647,65 @@ test.describe('phones', () => {
     expect(await look()).toEqual(before);
   });
 
-  test("E24g a name fades out when its dot is dragged off the map, and back in when it returns", async ({ page }) => {
+  test('E24g dragging the map, names stay on it and slide round their dots without jumping', async ({ page }) => {
     await page.goto('/?type=all');
     await waitForMap(page);
-    const map = page.locator('#map');
-    const dot = page.locator('.maplibregl-marker[aria-label="Night Owl Diner (sample)"]');
-    await expect(map).toHaveAttribute('data-faded', '');
-    const faded = async () => ((await map.getAttribute('data-faded')) ?? '').split(',').includes('night-owl-diner');
+    await expect(page.locator('.map-name.is-shown').first()).toBeVisible();
+    await page.evaluate(() => {
+      const last = new Map<string, { x: number; y: number; t: number }>();
+      const seen = { frames: 0, names: 0, moved: 0, hidden: new Set<string>(), bad: [] as string[] };
+      (window as any).seen = seen;
+      const look = (t: number) => {
+        seen.frames++;
+        const map = document.querySelector('#map')!.getBoundingClientRect();
+        for (const el of document.querySelectorAll<HTMLElement>('.map-name')) {
+          const id = el.dataset.id!;
+          const shown = el.classList.contains('is-shown');
+          if (!shown) {
+            seen.hidden.add(id);
+            last.delete(id);
+            continue;
+          }
+          seen.names++;
+          const r = el.getBoundingClientRect();
+          if (r.left < map.left || r.right > map.right || r.top < map.top || r.bottom > map.bottom) seen.bad.push(`${id} off the map at ${r.left}`);
+          // Relative to its dot, so only the sliding counts.
+          const d = document.querySelector(`.map-dot-place[data-id="${id}"]`)!.getBoundingClientRect();
+          const now = { x: r.left - d.left, y: r.top - d.top, t };
+          const was = last.get(id);
+          if (was) {
+            const step = Math.hypot(now.x - was.x, now.y - was.y);
+            if (step > 1) seen.moved++;
+            // A frame's slide or glide is a part of the way round; a jump is all of it.
+            if (step > r.width * 0.75 && t - was.t < 34) seen.bad.push(`${id} jumped ${step}`);
+          }
+          last.set(id, now);
+        }
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
     const { width, height } = page.viewportSize()!;
     const y = height * 0.6;
-    for (let i = 0; i < 4 && (await dot.boundingBox())!.x > -60; i++) await swipe(page, { x: width - 110, y }, { x: 20, y }, 20);
-    await expect.poll(faded).toBe(true);
-    for (let i = 0; i < 8 && (await dot.boundingBox())!.x < 60; i++) await swipe(page, { x: 20, y }, { x: width - 110, y }, 20);
-    await expect.poll(faded).toBe(false);
+    const far = { x: width - 110, y };
+    const near = { x: 20, y };
+    for (const [from, to] of [[near, far], [far, near], [far, near], [near, far]]) await swipe(page, from, to, 40);
+    const seen = await page.evaluate(() => {
+      const s = (window as any).seen;
+      return { ...s, hidden: s.hidden.size };
+    });
+    expect(seen.bad).toEqual([]);
+    expect(seen.moved).toBeGreaterThan(0); // names did slide
+    expect(seen.hidden).toBeGreaterThan(0); // and leave with their dots
+  });
+
+  test('E24h tapping a name opens its place', async ({ page }) => {
+    await page.goto('/?type=all');
+    await waitForMap(page);
+    const name = page.locator('.map-name.is-shown').first();
+    const text = (await name.textContent())!;
+    await name.tap();
+    await expect(page.locator('.maplibregl-popup .popup-name')).toHaveText(text);
   });
 
   test('E25 first result is visible without scrolling, once on the list', async ({ page }) => {

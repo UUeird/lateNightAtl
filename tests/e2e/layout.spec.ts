@@ -89,12 +89,14 @@ test.describe('screenshots', () => {
   test('L06 home', async ({ page }) => {
     await page.goto('/');
     await waitForMap(page);
+    await page.locator('#map[data-settled]').waitFor(); // names in place
     await expect(page).toHaveScreenshot('home.png');
   });
 
   test('L07 home with filters open', async ({ page, isMobile }) => {
     test.skip(!isMobile, 'filters are always open on desktop');
     await page.goto('/?cuisine=pizza');
+    await page.locator('#map[data-settled]').waitFor(); // names in place
     await expect(page).toHaveScreenshot('home-filters.png');
   });
 

@@ -4,6 +4,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { MAP_STYLE_URL, type LngLat } from '../lib/geo';
 import { partialLine } from '../lib/route';
+import { HOMES, around, boxAt, inside, overlaps, pointAt, positionFor, type Home, type Rect, type Size } from '../lib/labels';
 
 export type { LngLat };
 
@@ -116,8 +117,8 @@ export function dot(variant: 'place' | 'you', label?: string, clickable = false)
 }
 
 /** Zoom level from which place names show beside their dots (the whole city in view).
-    Dots too close to name are grouped into a count first (see CLUSTER_PX), and collision
-    handling drops any name that still doesn't fit, so a wide view stays readable. */
+    Dots too close to name are grouped into a count first (see CLUSTER_PX), and a name with
+    no free room is left out, so a wide view stays readable. */
 export const LABEL_ZOOM = 10;
 /** Dots closer than this on screen, in px, are grouped into one count bubble: only dots
     that would overlap (a dot is 18px). Names find room on any side of their dot, and any
@@ -133,15 +134,26 @@ const DOT_SPACE_PX = 22;
 const OVERLAYS = 'place-overlay-space';
 /** Clearance kept between a name and what's over the map (buttons, search), in px. */
 const OVERLAY_PAD_PX = 4;
-/** How far inside the visible map's edges names must stay, and how thick the invisible
-    strips that keep them there are, in px. */
+/** How far inside the visible map's edges names stay, in px. */
 const EDGE_INSET_PX = 4;
-const EDGE_STRIP_PX = 16;
 /** A name fades out once its dot's center is this close to the visible map's edge, and back
     in once it's a little further inside (so one resting on the line doesn't flicker), in px. */
 const FADE_OUT_PX = 12;
 const FADE_IN_PX = 18;
-const FADE_MS = 220;
+const FADE_MS = 200; // as .map-name's transition in CSS
+/** How fast a name glides to a new side of its dot: most of the way in three of these. */
+const GLIDE_MS = 60;
+/** The most a glide advances in one go, so a slow frame doesn't make it jump. */
+const MAX_STEP_MS = 24;
+/** Clearance between names: to stay where it is, and (more, so it doesn't flicker) to move
+    somewhere new or appear. */
+const STAY_PAD_PX = 1;
+const MOVE_PAD_PX = 5;
+/** Space each dot and bubble keeps clear of names, from its center, in px. */
+const DOT_CLEAR_PX = 10;
+const BUBBLE_CLEAR_PX = 16;
+/** How often, while moving, the map is told where names are, to keep its own clear. */
+const RESERVE_MS = 150;
 
 export interface LabelPoint {
   /** The place's id: what a click or hover on its name reports. */
@@ -150,17 +162,15 @@ export interface LabelPoint {
   at: LngLat;
 }
 
-/** Name highlight (hover): the accent color. */
-const LABEL_HOVER_COLOR = '#ffc857';
-
 /**
- * Place names beside the dots, once zoomed in. Drawn by MapLibre as a label
- * layer rather than as HTML, for its collision handling: each name tries the right of its
- * dot, then the left, above and below, and is left out if none is free until you zoom in
- * further. Every dot reserves an invisible square so names steer around other dots too.
- * The dots themselves stay HTML markers; a name is clickable too, and can be highlighted
- * (on hover) to match its dot.
- * Earlier points win a contested spot, so pass them in list order.
+ * Place names beside the dots, once zoomed in: HTML elements, like the dots, placed here
+ * (see lib/labels.ts). A name rests on the first side of its dot that's free, keeping clear
+ * of other names, dots and what floats over the map. The screen's edges push it round its
+ * dot as the map moves; to make room for anything else it glides round; and if there's no
+ * room at all it fades out. Names already showing keep their place over ones that aren't;
+ * otherwise earlier points win a contested spot, so pass them in list order.
+ * The map's own labels keep off the names, dots and overlays: each is reserved as an
+ * invisible box in the map (these update a moment late while it moves).
  */
 export function placeLabels(
   map: maplibregl.Map,
@@ -268,6 +278,7 @@ export function placeLabels(
     groups = next;
     (map.getSource(LABELS) as maplibregl.GeoJSONSource | undefined)?.setData(data());
     drawBubbles();
+    layout();
     on.grouped(new Set(groups.filter((g) => g.ids.length > 1).flatMap((g) => g.ids)));
     map.getContainer().dataset.groups = groups.filter((g) => g.ids.length > 1).map((g) => g.ids.length).join(','); // for tests
   };
@@ -278,18 +289,14 @@ export function placeLabels(
   map.on('zoom', scheduleRegroup);
   map.on('resize', scheduleRegroup);
 
-  // Names for places on their own; a bubble has no name, but reserves its space so
-  // names keep off it.
+  // Every dot's and bubble's space, for the map's own labels.
   const data = () => ({
     type: 'FeatureCollection' as const,
-    features: groups.map((g) => {
-      const p = g.ids.length === 1 ? points.find((q) => q.id === g.ids[0])! : null;
-      return {
-        type: 'Feature' as const,
-        properties: { id: p?.id ?? `group-${g.rank}`, name: p?.name ?? '', rank: g.rank, size: p ? 1 : 1.5 },
-        geometry: { type: 'Point' as const, coordinates: g.at },
-      };
-    }),
+    features: groups.map((g) => ({
+      type: 'Feature' as const,
+      properties: { size: g.ids.length === 1 ? 1 : 1.5 },
+      geometry: { type: 'Point' as const, coordinates: g.at },
+    })),
   });
   // What sits over the map: its buttons (+, −, location), the attribution, and anything
   // the page floats over it (the phone search box, marked data-map-overlay). Each is an
@@ -307,7 +314,7 @@ export function placeLabels(
     const floating = [...document.querySelectorAll<HTMLElement>('[data-map-overlay]')]
       .filter((el) => el.offsetParent !== null || getComputedStyle(el).position === 'fixed')
       .map((el) => el.getBoundingClientRect());
-    return [
+    overlayRects = [
       ...['top-left', 'top-right', 'bottom-left', 'bottom-right'].flatMap((c) => corner(`.maplibregl-ctrl-${c} > .maplibregl-ctrl`)),
       ...floating,
     ]
@@ -318,61 +325,37 @@ export function placeLabels(
         right: Math.min(h.width, r.right - h.left + OVERLAY_PAD_PX),
         bottom: Math.min(h.height, r.bottom - h.top + OVERLAY_PAD_PX),
       }))
-      .filter((r) => r.right - r.left >= 1 && r.bottom - r.top >= 1)
-      .map((r) => ({ x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2, w: Math.round(r.right - r.left), h: Math.round(r.bottom - r.top) }));
+      .filter((r) => r.right - r.left >= 1 && r.bottom - r.top >= 1);
+    return overlayRects;
   };
-  // The edges of the visible map: a strip along each, reaching outward, so a name that
-  // would be cut off there moves to another side of its dot (or is left out). Each strip
-  // hangs from a point just inside the edge: MapLibre only places symbols in loaded tiles,
-  // and a point off screen may not be in one.
-  type Anchor = 'center' | 'left' | 'right' | 'top' | 'bottom';
-  interface Box { x: number; y: number; w: number; h: number; anchor: Anchor }
-  /** The part of the map on screen, less `inset`, in the map's own pixels. */
-  const visibleRect = (inset: number) => {
-    const host = map.getContainer().getBoundingClientRect();
-    return {
-      left: Math.max(0, -host.left) + inset,
-      top: Math.max(0, -host.top) + inset,
-      right: Math.min(host.width, innerWidth - host.left) - inset,
-      bottom: Math.min(host.height, innerHeight - host.top) - inset,
-    };
-  };
-  const edgeBoxes = (): Box[] => {
-    const { left, top, right, bottom } = visibleRect(EDGE_INSET_PX);
-    const w = Math.round(right - left);
-    const h = Math.round(bottom - top);
-    if (w < 1 || h < 1) return [];
-    const x = (left + right) / 2;
-    const y = (top + bottom) / 2;
-    return [
-      { x: left, y, w: EDGE_STRIP_PX, h, anchor: 'right' },
-      { x: right, y, w: EDGE_STRIP_PX, h, anchor: 'left' },
-      { x, y: top, w, h: EDGE_STRIP_PX, anchor: 'bottom' },
-      { x, y: bottom, w, h: EDGE_STRIP_PX, anchor: 'top' },
-    ];
-  };
-  const overlayImages = new Map<string, string>(); // image id → its size
+  let overlayRects: Rect[] = [];
+  const toBoxes = (rects: Rect[]) =>
+    rects.map((r) => ({ x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2, w: Math.round(r.right - r.left), h: Math.round(r.bottom - r.top) }));
   const placeOverlays = () => {
+    const overlays = overlayBoxes();
     const source = map.getSource(OVERLAYS) as maplibregl.GeoJSONSource | undefined;
     if (!source) return;
-    const features = [...edgeBoxes(), ...overlayBoxes().map((b): Box => ({ ...b, anchor: 'center' }))].map((box, i) => {
-      const id = `${OVERLAYS}-${i}`;
-      const size = `${box.w}x${box.h}`;
-      if (overlayImages.get(id) !== size || !map.hasImage(id)) {
-        overlayImages.set(id, size);
-        if (map.hasImage(id)) map.removeImage(id);
-        map.addImage(id, { width: box.w, height: box.h, data: new Uint8Array(box.w * box.h * 4) });
-      }
+    // One invisible image per size, sizes rounded up so there are few.
+    const up = (n: number) => Math.ceil(n / 8) * 8;
+    const boxes = [...toBoxes(overlays), ...toBoxes(namesShowing()).map((b) => ({ ...b, w: up(b.w), h: up(b.h) }))];
+    const features = boxes.map((box) => {
+      const id = `${OVERLAYS}-${box.w}x${box.h}`;
+      if (!map.hasImage(id)) map.addImage(id, { width: box.w, height: box.h, data: new Uint8Array(box.w * box.h * 4) });
       const at = map.unproject([box.x, box.y]);
-      return { type: 'Feature' as const, properties: { image: id, anchor: box.anchor }, geometry: { type: 'Point' as const, coordinates: [at.lng, at.lat] } };
+      return { type: 'Feature' as const, properties: { image: id }, geometry: { type: 'Point' as const, coordinates: [at.lng, at.lat] } };
     });
     source.setData({ type: 'FeatureCollection', features });
+    reservedAt = performance.now();
   };
+  let reservedAt = 0;
   let overlayFrame = 0;
   const schedulePlaceOverlays = () => {
-    if (!overlayFrame) overlayFrame = requestAnimationFrame(() => ((overlayFrame = 0), placeOverlays()));
+    if (!overlayFrame) overlayFrame = requestAnimationFrame(() => ((overlayFrame = 0), placeOverlays(), layout()));
   };
-  map.on('move', schedulePlaceOverlays);
+  map.on('move', () => {
+    if (performance.now() - reservedAt > RESERVE_MS) schedulePlaceOverlays();
+  });
+  map.on('moveend', schedulePlaceOverlays);
   map.on('resize', schedulePlaceOverlays);
   phone?.addEventListener('change', schedulePlaceOverlays); // the buttons switch corners
   // The attribution opens and closes; the search box can move with the page.
@@ -380,91 +363,164 @@ export function placeLabels(
   addEventListener('scroll', schedulePlaceOverlays, { passive: true });
   map.getContainer().addEventListener('click', schedulePlaceOverlays);
 
-  // Names fade as their dots leave and enter the visible map. MapLibre's own fade can't be
-  // relied on there: it is off until the map first finishes loading, and a name whose dot's
-  // tile has left the screen is dropped outright.
-  const fades = new Map<string, { out: boolean; opacity: number }>();
+  // The names.
+  interface Name {
+    point: LabelPoint;
+    el: HTMLElement;
+    size: Size;
+    home: Home;
+    /** Where it's going on its track, and how far behind that it's drawn (while gliding). */
+    s: number;
+    behind: number;
+    shown: boolean;
+    hiddenAt: number;
+    /** Its dot is off the visible map. */
+    off: boolean;
+  }
+  let names: Name[] = [];
+  const layer = document.createElement('div');
+  layer.className = 'map-names';
+  layer.setAttribute('aria-hidden', 'true'); // the dots carry the names for screen readers
+  map.getCanvas().after(layer); // under the dots and popups
   const stillMotion = matchMedia('(prefers-reduced-motion: reduce)');
-  let fadeFrame = 0;
-  let fadedAt = 0;
-  const paintFade = (id: string, opacity: number) => {
-    if (map.getSource(LABELS)) map.setFeatureState({ source: LABELS, id }, { opacity });
+
+  const makeName = (point: LabelPoint): Name => {
+    const el = document.createElement('div');
+    el.className = 'map-name';
+    el.dataset.id = point.id;
+    const text = document.createElement('span');
+    text.textContent = point.name;
+    el.append(text);
+    // After the map's own click, which closes any open popup.
+    el.addEventListener('click', () => setTimeout(() => on.click(point.id)));
+    el.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && on.hover(point.id));
+    el.addEventListener('pointerleave', (e) => e.pointerType === 'mouse' && on.hover(null));
+    return { point, el, size: { w: 0, h: 0 }, home: HOMES[0], s: 0, behind: 0, shown: false, hiddenAt: 0, off: true };
   };
-  const stepFades = (now: number) => {
-    fadeFrame = 0;
-    const change = stillMotion.matches ? 1 : Math.max(0, now - fadedAt) / FADE_MS;
-    fadedAt = now;
-    let more = false;
-    for (const [id, f] of fades) {
-      const goal = f.out ? 0 : 1;
-      if (f.opacity === goal) continue;
-      f.opacity = f.out ? Math.max(0, f.opacity - change) : Math.min(1, f.opacity + change);
-      paintFade(id, f.opacity);
-      more ||= f.opacity !== goal;
+
+  const namesShowing = () =>
+    names.filter((n) => n.shown).map((n) => boxAt(n.size, map.project(n.point.at), n.s));
+
+  let drawnAt = performance.now();
+  let glideFrame = 0;
+  // Placed afresh, in list order, rather than staying put: when the results or the zoom
+  // change, and until the map first settles, so what shows doesn't depend on how it got there.
+  let afresh = true;
+  let settled = false;
+  let placedZoom = NaN;
+  const layout = () => {
+    const now = performance.now();
+    const decay = stillMotion.matches ? 0 : Math.exp(-Math.min(MAX_STEP_MS, now - drawnAt) / GLIDE_MS);
+    drawnAt = now;
+    const host = map.getContainer().getBoundingClientRect();
+    const visible = (inset: number): Rect => ({
+      left: Math.max(0, -host.left) + inset,
+      top: Math.max(0, -host.top) + inset,
+      right: Math.min(host.width, innerWidth - host.left) - inset,
+      bottom: Math.min(host.height, innerHeight - host.top) - inset,
+    });
+    const view = visible(EDGE_INSET_PX);
+    const outer = visible(FADE_OUT_PX);
+    const inner = visible(FADE_IN_PX);
+
+    // Dots and bubbles on screen, and what floats over the map.
+    const alone = new Set<string>();
+    const blocks: { id: string | null; r: Rect }[] = overlayRects.map((r) => ({ id: null, r }));
+    for (const g of groups) {
+      const p = map.project(g.at);
+      const c = g.ids.length === 1 ? DOT_CLEAR_PX : BUBBLE_CLEAR_PX;
+      if (g.ids.length === 1) alone.add(g.ids[0]);
+      const r = { left: p.x - c, top: p.y - c, right: p.x + c, bottom: p.y + c };
+      if (overlaps(r, view)) blocks.push({ id: g.ids.length === 1 ? g.ids[0] : null, r });
     }
-    if (more) fadeFrame = requestAnimationFrame(stepFades);
-  };
-  const updateFades = () => {
-    const outer = visibleRect(FADE_OUT_PX);
-    const inner = visibleRect(FADE_IN_PX);
-    let changed = false;
-    for (const p of points) {
-      const { x, y } = map.project(p.at);
-      const f = fades.get(p.id);
-      const area = f && !f.out ? outer : inner;
-      const out = x < area.left || x > area.right || y < area.top || y > area.bottom;
-      if (!f) {
-        fades.set(p.id, { out, opacity: out ? 0 : 1 });
-        paintFade(p.id, out ? 0 : 1);
-      } else if (f.out !== out) {
-        f.out = out;
-        changed = true;
+
+    const placed: Rect[] = [];
+    const visibleZoom = map.getZoom() >= LABEL_ZOOM;
+    let gliding = false;
+    const fresh = afresh;
+    afresh = !settled;
+    for (const n of fresh ? names : [...names.filter((n) => n.shown), ...names.filter((n) => !n.shown)]) {
+      n.behind = Math.abs(n.behind * decay) < 0.5 ? 0 : n.behind * decay;
+      const at = map.project(n.point.at);
+      const area = n.off ? inner : outer;
+      n.off = at.x < area.left || at.x > area.right || at.y < area.top || at.y > area.bottom;
+      const fits = (home: Home, pad: number): number | null => {
+        const s = positionFor(home, n.size, at, view);
+        const r = boxAt(n.size, at, s);
+        if (!inside(r, view)) return null;
+        if (blocks.some((b) => b.id !== n.point.id && overlaps(r, b.r, pad === STAY_PAD_PX ? 0 : 2))) return null;
+        return placed.some((o) => overlaps(r, o, pad)) ? null : s;
+      };
+      let s: number | null = null;
+      if (visibleZoom && !n.off && alone.has(n.point.id)) {
+        const fading = !n.shown && now - n.hiddenAt <= FADE_MS;
+        if (n.shown && !fresh) s = fits(n.home, STAY_PAD_PX);
+        // Still fading out: back where it was, or once it's gone, wherever there's room.
+        else if (fading) s = fits(n.home, MOVE_PAD_PX);
+        if (fading) gliding = true;
+        if (fading && fresh) afresh = true; // try again once it's gone
+        if (s === null && !fading) {
+          for (const home of HOMES) {
+            if ((s = fits(home, MOVE_PAD_PX)) === null) continue;
+            // Moving to a new home: drawn where it was, then gliding there.
+            if (n.shown) n.behind = around(n.size, s, n.s + n.behind);
+            n.home = home;
+            break;
+          }
+        }
       }
+      if (s !== null) {
+        if (!n.shown && now - n.hiddenAt > FADE_MS) n.behind = 0; // appears in place
+        n.s = s;
+        placed.push(boxAt(n.size, at, s));
+      } else if (n.shown) {
+        n.hiddenAt = now;
+      }
+      n.shown = s !== null;
+      n.el.classList.toggle('is-shown', n.shown);
+      // A name fading out keeps following its dot until it's gone.
+      if (!n.shown) {
+        if (now - n.hiddenAt > FADE_MS) continue;
+        // Pushed by the edge as before, so it doesn't stop dead.
+        n.s = positionFor(n.home, n.size, at, view);
+      }
+      gliding ||= n.behind !== 0;
+      const p = pointAt(n.size, n.s + n.behind);
+      let x = at.x + p.x - n.size.w / 2;
+      let y = at.y + p.y - n.size.h / 2;
+      // Gliding round can swing past the edge: kept on screen meanwhile.
+      if (n.shown) {
+        x = Math.max(view.left, Math.min(view.right - n.size.w, x));
+        y = Math.max(view.top, Math.min(view.bottom - n.size.h, y));
+      }
+      if (!map.isMoving() && !n.behind) [x, y] = [Math.round(x), Math.round(y)]; // sharp at rest
+      n.el.style.transform = `translate(${x}px, ${y}px)`;
     }
-    map.getContainer().dataset.faded = points.filter((p) => fades.get(p.id)?.out).map((p) => p.id).join(','); // for tests
-    if (changed && !fadeFrame) {
-      fadedAt = performance.now();
-      fadeFrame = requestAnimationFrame(stepFades);
-    }
+    if (gliding && !glideFrame) glideFrame = requestAnimationFrame(() => ((glideFrame = 0), layout()));
   };
-  map.on('move', updateFades);
-  map.on('resize', updateFades);
-  addEventListener('scroll', updateFades, { passive: true });
+  map.on('move', layout);
+  map.on('moveend', () => {
+    if (map.getZoom() !== placedZoom) afresh = true;
+    placedZoom = map.getZoom();
+    layout();
+  });
+  map.once('idle', () => {
+    overlayBoxes();
+    settled = true;
+    afresh = true; // once more, and again after any fades (see layout)
+    layout();
+    map.getContainer().dataset.settled = ''; // for tests
+  });
+  map.on('resize', () => ((afresh = true), layout()));
 
   const add = () => {
     if (map.getSource(LABELS)) return;
     if (!map.hasImage('dot-space')) {
       map.addImage('dot-space', { width: DOT_SPACE_PX, height: DOT_SPACE_PX, data: new Uint8Array(DOT_SPACE_PX * DOT_SPACE_PX * 4) });
     }
-    map.addSource(LABELS, { type: 'geojson', data: data(), promoteId: 'id' });
-    map.addLayer({
-      id: LABELS,
-      type: 'symbol',
-      source: LABELS,
-      minzoom: LABEL_ZOOM,
-      layout: {
-        'symbol-sort-key': ['get', 'rank'],
-        'text-field': ['get', 'name'],
-        'text-font': ['Noto Sans Bold'],
-        'text-size': 12.5,
-        'text-max-width': 14,
-        // Any side of its dot that's free, corners included.
-        'text-variable-anchor': ['left', 'right', 'top', 'bottom', 'top-left', 'top-right', 'bottom-left', 'bottom-right'],
-        // Far enough out (in ems) that a name, with its padding, clears its own dot's space.
-        'text-radial-offset': 1.3,
-        'text-justify': 'auto',
-        'text-padding': 3,
-      },
-      paint: {
-        'text-color': ['case', ['boolean', ['feature-state', 'hover'], false], LABEL_HOVER_COLOR, '#ecebf4'],
-        'text-opacity': ['coalesce', ['feature-state', 'opacity'], 1],
-        'text-halo-color': '#14162a',
-        'text-halo-width': 1.8,
-        'text-halo-blur': 0.4,
-      },
-    });
-    // Every dot's space, in a layer above the names: MapLibre places the topmost layer
-    // first, so all the dots are claimed before any name looks for room.
+    map.addSource(LABELS, { type: 'geojson', data: data() });
+    // MapLibre places the topmost layer first, so these are claimed before any of the
+    // map's own labels looks for room.
     map.addLayer({
       id: DOTS,
       type: 'symbol',
@@ -477,43 +533,18 @@ export function placeLabels(
         'icon-ignore-placement': false, // …so names keep off it
       },
     });
-    // What's over the map, above both, so it's claimed first of all.
-    overlayImages.clear();
     map.addSource(OVERLAYS, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addLayer({
       id: OVERLAYS,
       type: 'symbol',
       source: OVERLAYS,
-      layout: { 'icon-image': ['get', 'image'], 'icon-anchor': ['get', 'anchor'], 'icon-allow-overlap': true, 'icon-ignore-placement': false },
+      layout: { 'icon-image': ['get', 'image'], 'icon-allow-overlap': true, 'icon-ignore-placement': false },
     });
     placeOverlays();
-    for (const [id, f] of fades) paintFade(id, f.opacity);
   };
   // The style arrives asynchronously (and again if it's ever swapped); add the layer each time.
   map.on('style.load', add);
   if (map.isStyleLoaded()) add();
-
-  // A name works like its dot: click to open the place, hover to highlight both.
-  // Names faded out are still there to MapLibre, so they're passed over.
-  const idAt = (e: maplibregl.MapLayerMouseEvent) =>
-    e.features?.map((f) => f.properties?.id as string | undefined).find((id) => id && !fades.get(id)?.out);
-  map.on('click', LABELS, (e) => {
-    const id = idAt(e);
-    if (id) on.click(id);
-  });
-  let hovered: string | null = null;
-  map.on('mousemove', LABELS, (e) => {
-    const id = idAt(e) ?? null;
-    if (id === hovered) return;
-    hovered = id;
-    map.getCanvas().style.cursor = id ? 'pointer' : '';
-    on.hover(id);
-  });
-  map.on('mouseleave', LABELS, () => {
-    hovered = null;
-    map.getCanvas().style.cursor = '';
-    on.hover(null);
-  });
 
   let lit: string | null = null;
   return {
@@ -521,9 +552,21 @@ export function placeLabels(
       points = next;
       lit = null;
       if (pinned && !next.some((p) => p.id === pinned)) pinned = null;
-      for (const id of fades.keys()) if (!next.some((p) => p.id === id)) fades.delete(id);
-      updateFades();
+      for (const n of names) n.el.remove();
+      names = next.map(makeName);
+      layer.append(...names.map((n) => n.el));
+      // Fitted to the text itself: a wrapped line leaves slack in its box.
+      const sizes = names.map((n) => (n.el.firstElementChild as HTMLElement).getBoundingClientRect());
+      const heights = names.map((n) => n.el.offsetHeight);
+      names.forEach((n, i) => {
+        n.size = { w: Math.ceil(sizes[i].width) + 2, h: Math.ceil(heights[i]) };
+        n.el.style.width = `${n.size.w}px`;
+        n.el.style.height = `${n.size.h}px`;
+      });
+      overlayBoxes();
+      afresh = true;
       regroup(true);
+      schedulePlaceOverlays();
       map.getContainer().dataset.labels = next.map((p) => p.name).join('|'); // for tests
     },
     /** Keep one place out of any group, e.g. while its popup is open (or none). */
@@ -534,10 +577,9 @@ export function placeLabels(
     },
     /** Highlight one place's name (or none). */
     highlight(id: string | null) {
-      if (!map.getSource(LABELS)) return;
-      if (lit) map.setFeatureState({ source: LABELS, id: lit }, { hover: false });
+      if (id === lit) return;
       lit = id;
-      if (id) map.setFeatureState({ source: LABELS, id }, { hover: true });
+      for (const n of names) n.el.classList.toggle('is-hover', n.point.id === id);
       map.getContainer().dataset.highlight = id ?? ''; // for tests
     },
   };
