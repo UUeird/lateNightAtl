@@ -132,10 +132,15 @@ test('L07 place pages: nothing overlaps, spills out or is cut off', async ({ pag
   // Desktop: the map lies outside the details column (see L09), which scrolls; a tall
   // window shows all of it at once.
   if (!isMobile) await page.setViewportSize({ width: 1280, height: 1600 });
-  const parts = ['.back', 'h1', '.place-info .area', '.kind-pills', '.kind-pills .kind', '.tags', '.tag', '.status.big', '.actions', '.actions .btn', '.other-maps', '.hours', '.verified', ...(isMobile ? ['.map-wrap'] : [])];
+  const parts = ['.back svg', 'h1', '.place-kind', '.cuisines', '.cuisine', '.tags', '.tag', '.now-status', '.now-hero', '.now-line', '.actions', '.actions .btn', '.chart-axis span', '.chart-row', '.notes', '.verified', ...(isMobile ? ['.map-wrap'] : [])];
   for (const { id } of places) {
     await page.goto(`/places/${id}/`);
     expect(await layoutProblems(page, isMobile ? '.place' : '.place-info', parts), id).toEqual([]);
+    // The big text and the chart's labels fit their boxes.
+    const spills = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('.now-hero, .chart-label, .actions .btn')].filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent),
+    );
+    expect(spills, id).toEqual([]);
   }
 });
 
@@ -164,26 +169,44 @@ test('L09 desktop place pages: the map fills the window beside the details', asy
   }
 });
 
-test('L10 place pages: the back button beside the title, then the neighborhood, type pills and cuisine pills on lines of their own', async ({ page }) => {
+test('L10 place pages: the back button, then the title, type, cuisines, hours and buttons on lines of their own', async ({ page }) => {
   await page.goto('/places/night-owl-diner/');
   const box = async (sel: string) => (await page.locator(sel).first().boundingBox())!;
-  const [back, title, area, types, cuisines] = [await box('.back'), await box('h1'), await box('.place-info .area'), await box('.main-kinds .kind'), await box('.sub-kinds .kind')];
-  expect(back.x + back.width).toBeLessThanOrEqual(title.x);
-  expect(Math.abs(area.x - title.x), 'neighborhood under the title').toBeLessThanOrEqual(1);
-  for (const [above, below] of [[title, area], [area, types], [types, cuisines]]) {
-    expect(below.y).toBeGreaterThanOrEqual(above.y + above.height - 1);
+  const order = ['.place-top', 'h1', '.place-kind', '.cuisines', '.now', '.actions', '.notes'];
+  for (let i = 1; i < order.length; i++) {
+    const [above, below] = [await box(order[i - 1]), await box(order[i])];
+    expect(below.y, `${order[i]} under ${order[i - 1]}`).toBeGreaterThanOrEqual(above.y + above.height - 1);
+    expect(Math.abs(below.x - above.x), `${order[i]} lined up`).toBeLessThanOrEqual(1);
   }
-  for (const pill of [types, cuisines]) expect(Math.abs(pill.x - back.x)).toBeLessThanOrEqual(1);
+  await page.goto('/places/castleberry-late-lounge/'); // labels: level with the back button
+  const [back, tags] = [await box('.back'), await box('.tags')];
+  expect(Math.abs(back.y + back.height / 2 - (tags.y + tags.height / 2))).toBeLessThanOrEqual(1);
 });
 
 test('L11 place pages: the logo is an icon, named for screen readers; it and the back button go home', async ({ page }) => {
   for (const name of ['Late Night ATL', 'All places']) {
     await page.goto('/places/night-owl-diner/');
     const link = page.getByRole('link', { name, exact: true });
-    await expect(link).toHaveText('');
+    if (name === 'Late Night ATL') await expect(link).toHaveText('');
     const { width, height } = (await link.boundingBox())!;
     expect(Math.min(width, height)).toBeGreaterThanOrEqual(40);
     await link.click();
     await expect(page).toHaveURL(/:\d+\/(\?|$)/);
   }
+});
+
+test('L12 desktop place pages: the moon, the way back and the labels share one bar, which stays while the details scroll', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'desktop-only');
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await page.goto('/places/castleberry-late-lounge/');
+  const middle = async (sel: string) => {
+    const b = (await page.locator(sel).boundingBox())!;
+    return b.y + b.height / 2;
+  };
+  const moon = await middle('.brand-icon');
+  expect(Math.abs((await middle('.back')) - moon)).toBeLessThanOrEqual(1);
+  await page.locator('.verified').scrollIntoViewIfNeeded();
+  expect(Math.abs((await middle('.back')) - moon), 'after scrolling').toBeLessThanOrEqual(1);
+  await page.locator('.brand-icon').click({ trial: true });
+  await page.locator('.back').click({ trial: true });
 });

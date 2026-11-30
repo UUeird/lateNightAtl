@@ -19,7 +19,7 @@ const toMin = (s: string) => {
 };
 
 /** Spans for weekday `d` as [start, end] minutes from that day's midnight, end > start. */
-function spansFor(hours: Hours, d: number): [number, number][] {
+export function spansFor(hours: Hours, d: number): [number, number][] {
   return (hours[DAYS[((d % 7) + 7) % 7]] ?? []).map(([o, c]) => {
     const s = toMin(o);
     let e = toMin(c);

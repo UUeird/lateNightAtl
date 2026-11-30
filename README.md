@@ -83,11 +83,13 @@ See [`src/lib/hours.ts`](src/lib/hours.ts).
 
 ## Place pages
 
+The biggest thing on the page is when the place closes, opens or, in its last hour, how long is left ([`src/lib/place-now.ts`](src/lib/place-now.ts)); it stays current while the page is open. Below it, a 6 PM to 5 AM chart of the week's nights puts tonight first, with now marked on it. Places open around the clock have no chart. Cuisines that share an emoji share one disc: the first listed is its name and the others go under it, so list the broader one first (`american` before `diner`).
+
 With location on, a place page shows the distance and offers a route by **Drive**, or also **Walk** within 1.5 miles (`WALK_MAX_MILES` in [`src/lib/route.ts`](src/lib/route.ts)). Each shows an estimated time from the straight-line distance; a route is only fetched from the routing server, with your location, when you pick one, and its real time then replaces the estimate.
 
 ## Design
 
-The main artboard is [Place page overhaul](https://claude.ai/artifact/NVmzLJXFDkwC8dtYdDamsy) (private). Its **A+B** boards are the direction chosen for the place page, in each of its states, on phone and desktop; the other rows are explorations. It isn't built yet.
+The main artboard is [Place page overhaul](https://claude.ai/artifact/NVmzLJXFDkwC8dtYdDamsy) (private). Its **A+B** boards are the direction chosen for the place page, in each of its states, on phone and desktop; the other rows are explorations. The built page follows them.
 
 ## Planning
 

@@ -5,7 +5,7 @@ for (const place of places) {
     const res = await page.goto(`/places/${place.id}/`);
     expect(res?.status()).toBe(200);
     await expect(page.locator('h1')).toHaveText(place.name);
-    await expect(page.locator('#status')).toHaveText(/Open|Closed|Not open yet/);
+    await expect(page.locator('#status')).toHaveText(/Open|Clos|Not open/);
     await expect(page.getByRole('link', { name: /^Directions/ })).toHaveAttribute('href', /google\.com\/maps|maps\.apple\.com/);
     const ld = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent())!);
     expect(ld.name).toBe(place.name);
@@ -15,15 +15,35 @@ for (const place of places) {
 
 test('P02b a place that opens later tonight says when', { tag: ANY }, async ({ page }) => {
   await page.goto('/places/castleberry-late-lounge/'); // 8:30 PM Friday
-  await expect(page.locator('#status')).toHaveText('Not open yet · opens 10 PM');
-  await expect(page.locator('#status-line')).toHaveClass(/not-yet/);
+  await expect(page.locator('#status p')).toHaveText(['Not open yet. Opens tonight at', '10pm', '1 hour 30 minutes from now, until 4am']);
+  await expect(page.locator('.place')).toHaveAttribute('data-state', 'notyet');
 });
 
-test('P02 place page highlights today and shows live status', { tag: ANY }, async ({ page }) => {
+test('P02c the last hour counts down, and closed says when it next opens', { tag: ANY }, async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-11-14T08:20:00Z')); // 3:20 AM Saturday: still Friday night
+  await page.goto('/places/castleberry-late-lounge/');
+  await expect(page.locator('#status p')).toHaveText(['Closing soon', '40 min', 'Closes at 4am']);
+  await page.clock.setFixedTime(new Date('2026-11-14T09:30:00Z'));
+  await page.goto('/places/castleberry-late-lounge/');
+  await expect(page.locator('#status p')).toHaveText(['Closed for the night', 'Closed', 'Opens today at 10pm']);
+});
+
+test('P02d open around the clock: no chart', { tag: ANY }, async ({ page }) => {
+  await page.goto('/places/night-owl-diner/');
+  await expect(page.locator('#status .now-hero')).toHaveText('24h');
+  await expect(page.locator('.chart')).toHaveCount(0);
+});
+
+test('P02 place page puts tonight first and shows live status', { tag: ANY }, async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-11-14T03:30:00Z')); // Friday, 10:30 PM: the lounge is open
   await page.goto('/places/castleberry-late-lounge/');
-  await expect(page.locator('tr.today th')).toHaveText('Friday');
-  await expect(page.locator('#status')).toHaveText('Open now · closes 4 AM');
+  await expect(page.locator('#status p')).toHaveText(['Open tonight until', '4am', '5 hours 30 minutes left']);
+  // Tonight comes first in the chart, and only its row is marked with now.
+  await expect(page.locator('.chart-row').first()).toHaveAttribute('data-day', '5');
+  await expect(page.locator('.chart-row.tonight')).toHaveCount(1);
+  await expect(page.locator('.chart-row.tonight')).toContainText('Tonight');
+  await expect(page.locator('.chart-row.tonight .chart-label')).toHaveText('10pm to 4am');
+  await expect(page.locator('.chart-now')).toBeVisible();
 });
 
 test('P03 Directions opens your platform\'s maps app, and offers the other', async ({ page, isMobile }) => {
@@ -40,16 +60,18 @@ test('P03 Directions opens your platform\'s maps app, and offers the other', asy
 test('P04 Directions and Call buttons show the address and number', { tag: ANY }, async ({ page }) => {
   await page.goto('/places/night-owl-diner/');
   const directions = page.getByRole('link', { name: /^Directions/ });
-  await expect(directions).toContainText('100 Example St NE, Atlanta');
-  await expect(directions).not.toContainText('GA 30308');
-  await expect(page.locator('.place-info section')).not.toContainText('100 Example St'); // not repeated below
+  await expect(directions).toHaveText(/100 Example St NE$/);
 });
 
 test('P04b place page names its types and cuisines, each with its emoji', { tag: ANY }, async ({ page }) => {
   await page.goto('/places/night-owl-diner/');
-  const kinds = page.locator('.place-info .kind-pills .kind');
-  await expect(kinds.first()).toHaveText('🍽️ Food');
-  await expect(kinds.filter({ hasText: 'Diner' })).toHaveText('🍳 Diner');
+  await expect(page.locator('.place-kind')).toHaveText('🍽️ Food in Midtown');
+  // Cuisines with the same emoji share a disc, the narrower one under the first.
+  await expect(page.locator('.cuisine-emoji')).toHaveText(['🍳', '🧇']);
+  await expect(page.locator('.cuisine-detail')).toHaveText(['Diner']);
+  await page.goto('/places/edgewood-hi-fi/'); // two types, no cuisines
+  await expect(page.locator('.place-kind')).toHaveText('🍸 Bar & 🎤 Venue in Edgewood');
+  await expect(page.locator('.cuisines')).toHaveCount(0);
 });
 
 test('P05 place page shows "good to know" tags', { tag: ANY }, async ({ page }) => {
@@ -62,10 +84,10 @@ test('P05 place page shows "good to know" tags', { tag: ANY }, async ({ page }) 
 test('P06 place page lists its sources by site name', { tag: ANY }, async ({ page }) => {
   await page.goto('/places/castleberry-late-lounge/');
   const sources = page.locator('.verified .sources');
-  await expect(sources).toHaveText('Sources: example.com, example.org.');
-  await expect(page.locator('.verified')).toContainText('2026. Sources:'); // spaced from the date
+  await expect(sources).toHaveText('at example.com and example.org');
+  await expect(page.locator('.verified')).toContainText('2026 at example.com and example.org. Hours change'); // spaced from the date
   await expect(sources.getByRole('link', { name: 'example.com' })).toHaveAttribute('href', 'https://www.example.com/castleberry/hours');
-  await page.goto('/places/night-owl-diner/'); // no sources: no empty "Sources:"
+  await page.goto('/places/night-owl-diner/'); // no sources: no empty "at"
   await expect(page.locator('.verified .sources')).toHaveCount(0);
 });
 
@@ -75,7 +97,7 @@ test.describe('your location on a place page', { tag: ANY }, () => {
 
     test('P07 shows you and the distance without asking', async ({ page }) => {
       await page.goto('/places/castleberry-late-lounge/');
-      await expect(page.locator('#away')).toHaveText(/^ · \d+(\.\d)? mi away$/);
+      await expect(page.locator('#away')).toHaveText(/^, \d+(\.\d)? mi away$/);
       await expect(page.locator('.map-dot-you')).toBeAttached();
       await expect(page.locator('.map-locate')).toHaveAttribute('aria-pressed', 'true');
       await page.click('.map-locate'); // toggle off
@@ -92,11 +114,11 @@ test.describe('your location on a place page', { tag: ANY }, () => {
       const drive = page.getByRole('button', { name: /^Drive/ });
       const walk = page.getByRole('button', { name: /^Walk/ });
       // Times straight away: estimates from the distance (no request needed).
-      await expect(drive).toHaveText(/^Drive · ~\d+ min$/);
-      await expect(walk).toHaveText(/^Walk · ~\d+ min$/);
+      await expect(drive).toHaveText(/^Drive, ~\d+ min$/);
+      await expect(walk).toHaveText(/^Walk, ~\d+ min$/);
       await drive.click();
       await expect(page.locator('#route-summary')).toHaveText('About 2 min · 0.9 mi');
-      await expect(drive).toHaveText('Drive · 2 min'); // the route's own time replaces the estimate
+      await expect(drive).toHaveText('Drive, 2 min'); // the route's own time replaces the estimate
       await expect(walk).toHaveText(/~/); // still an estimate
       await expect(page.locator('#route-note')).toContainText('receives your location');
       expect(requests).toHaveLength(1);
@@ -112,7 +134,7 @@ test.describe('your location on a place page', { tag: ANY }, () => {
 
     test('P08b Walk is only offered within 1.5 miles', async ({ page }) => {
       await page.goto('/places/edgewood-hi-fi/'); // 1.6 mi away: just too far
-      await expect(page.getByRole('button', { name: /^Drive/ })).toHaveText(/^Drive · ~\d+ min$/);
+      await expect(page.getByRole('button', { name: /^Drive/ })).toHaveText(/^Drive, ~\d+ min$/);
       await expect(page.getByRole('button', { name: /^Walk/ })).toBeHidden();
     });
 
