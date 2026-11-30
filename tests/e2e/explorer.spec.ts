@@ -732,7 +732,11 @@ test.describe('phones', () => {
   test('E24h tapping a name opens its place', async ({ page }) => {
     await page.goto('/?type=all');
     await waitForMap(page);
-    const name = page.locator('.map-name.is-shown').first();
+    // Which names show changes until the map settles, and a locator is looked up afresh each
+    // time: settle first, then hold on to one name by its place.
+    await expect(page.locator('#map')).toHaveAttribute('data-settled', '');
+    const id = (await page.locator('.map-name.is-shown').first().getAttribute('data-id'))!;
+    const name = page.locator(`.map-name[data-id="${id}"]`);
     const text = (await name.textContent())!;
     await name.tap();
     await expect(page.locator('.maplibregl-popup .popup-name')).toHaveText(text);
