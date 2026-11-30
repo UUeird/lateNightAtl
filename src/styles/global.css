@@ -465,8 +465,8 @@ fieldset.menu-panel::before {
   vertical-align: 1px;
 }
 .card-sub .tag { margin-left: 6px; }
-.tags { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 8px 0 0; padding: 0; }
-.tags .tag { font-size: 0.85rem; padding: 1px 10px; }
+.tags { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 8px; list-style: none; margin: 0; padding: 0; }
+.tags .tag { padding: 4px 11px; border: 1.5px solid var(--accent); font-size: 15px; font-weight: 700; }
 .card .locate { grid-column: 2; grid-row: 1 / span 2; }
 /* Status: a compact pill, "’til 2am" or "24h"; amber within an hour of closing. */
 .status-pill {
@@ -535,15 +535,6 @@ fieldset.menu-panel::before {
 .locate { position: relative; z-index: 1; min-height: 40px; min-width: 64px; }
 @media (hover: hover) and (pointer: fine) { .card h2 a:hover { color: var(--accent); } }
 .meta { margin: 0; color: var(--muted); font-size: 0.9rem; }
-/* Place page: what it is, as pills; the types, then the cuisines on a line of their own. */
-.kind-pills { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 8px 0 0; padding: 0; }
-.kind-pills .kind {
-  display: inline-flex; align-items: center; gap: 6px;
-  padding: 2px 12px 2px 10px;
-  font-size: 0.9rem; white-space: nowrap;
-  background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px;
-}
-.kind-pills .kind > span { font-size: 1.35rem; line-height: 1.3; }
 .status { margin: 0; color: var(--open); font-weight: 600; font-size: 0.9rem; }
 .status.closed { color: var(--closed); }
 /* Tonight's places that haven't opened yet: still listed, but dimmed and marked. */
@@ -551,7 +542,6 @@ fieldset.menu-panel::before {
 .card.not-yet .status, .status.not-yet, .popup-status.not-yet { color: var(--muted); }
 .distance { color: var(--muted); font-weight: 500; }
 .distance:not(:empty)::before { content: ' · '; }
-.status.big { font-size: 1.05rem; margin: 8px 0 0; }
 .locate {
   font: inherit;
   font-size: 0.85rem;
@@ -565,50 +555,105 @@ fieldset.menu-panel::before {
 @media (hover: hover) and (pointer: fine) { .locate:hover { border-color: var(--accent); } }
 
 /* Place page */
-.place h1 { line-height: 1.15; letter-spacing: -0.02em; }
-.place h2 { font-size: 1rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 28px 0 8px; }
-/* The way back, beside the title's first line; the neighborhood lines up under the title. */
-.place-head { --title: clamp(1.6rem, 5vw, 2.4rem); display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; margin-top: 8px; }
-.place .place-head h1 { font-size: var(--title); margin: 0 0 4px; overflow-wrap: anywhere; }
-.place-head .area { grid-column: 2; }
-.back {
-  display: grid; place-items: center; width: 40px; height: 40px;
-  margin-top: calc((var(--title) * 1.15 - 40px) / 2); /* centered on the first line */
-  color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 50%;
-}
-.back svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-.back:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-@media (hover: hover) and (pointer: fine) { .back:hover { color: var(--accent); border-color: var(--accent); } }
+.place { --gap: 18px; }
+.chart-day { position: relative; } /* keeps its screen reader text in place */
+/* The way back, with the labels (21+, cover) level with it on the right. */
+.place-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.back { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin-left: -11px; color: var(--text); border-radius: 50%; }
+.back svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.back:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (hover: hover) and (pointer: fine) { .back:hover { color: var(--accent); } }
+.back-word { display: none; }
+@media (min-width: 1240px) { .back-word { display: inline; } } /* narrower: just the arrow, leaving room for two labels */
+.place h1 { margin: 0; font-size: 34px; line-height: 1.1; font-weight: 800; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.place-kind { margin: 10px 0 0; font-size: 20px; line-height: 1.3; color: var(--muted); }
+.place-kind strong { color: var(--text); }
+/* Cuisines: each emoji on a disc, beside its name and any narrower style under it. */
+.cuisines { display: flex; flex-wrap: wrap; gap: 10px 20px; list-style: none; margin: 14px 0 0; padding: 0; }
+.cuisine { display: flex; align-items: center; gap: 10px; min-width: 0; font-weight: 600; line-height: 1.2; }
+.cuisine-emoji { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--surface-2); font-size: 25px; line-height: 1; }
+.cuisine-name { min-width: 0; }
+.cuisine-detail { display: block; margin-top: 1px; font-size: 14px; font-weight: 400; color: var(--muted); }
+/* The big line: when it closes, opens, or how long is left. Sized to its box by how wide
+   its letters are (--len, set by the page's script). */
+.place:not([data-state]) .now { min-height: 190px; } /* until the script fills it in */
+.now { container-type: inline-size; display: flex; flex-direction: column; gap: 10px; }
+.now p { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.3; }
+.now .now-hero { font-size: min(42cqi, calc(165cqi / var(--len, 3.5)), 168px); line-height: 0.9; font-weight: 800; letter-spacing: -0.06em; white-space: nowrap; color: var(--accent); }
+.now .now-status { color: var(--open); }
+.now .now-line { margin-top: 8px; }
+.place[data-state='soon'] .now-status { color: var(--accent); }
+.place[data-state='soon'] .now-hero { color: #ff5c5c; }
+.place[data-state='notyet'] :is(.now-status, .now-hero) { color: var(--text); }
+.place[data-state='closed'] .now-status { color: var(--closed); }
+.place[data-state='closed'] .now-hero { color: var(--muted); }
+.place[data-state='closed'] .btn-primary { background: var(--surface-2); border-color: var(--surface-2); color: var(--text); }
+/* The week's nights, 6pm to 5am, tonight first. */
+.chart { --day-w: 66px; --row-h: 30px; }
+.chart-axis { position: relative; height: 20px; margin: 0 0 6px var(--day-w); font-size: 13px; line-height: 20px; color: var(--muted); }
+.chart-axis span { position: absolute; left: 0; }
+.chart-axis .chart-to { left: auto; right: 0; }
+.chart-axis .chart-now { left: clamp(14px, var(--now, 0%), 100% - 14px); transform: translateX(-50%); color: var(--text); font-weight: 700; }
+.chart-rows { display: grid; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.chart-row { display: flex; align-items: center; height: var(--row-h); }
+.chart-day { flex: none; width: var(--day-w); font-size: 15px; color: var(--muted); }
+.chart-track { position: relative; flex: 1; min-width: 0; height: 100%; border-radius: 4px; background: var(--surface); }
+.chart-bar { position: absolute; top: 0; bottom: 0; border-radius: 4px; background: var(--border); }
+.chart-label { position: absolute; top: 0; padding: 0 8px; font-size: 13px; font-weight: 600; line-height: var(--row-h); white-space: nowrap; color: var(--text); }
+/* Over the line for now, which an outline in the track's color keeps clear of the letters. */
+.chart-label:is(.is-before, .is-after, .is-none) { z-index: 1; -webkit-text-stroke: 4px var(--surface); paint-order: stroke fill; }
+.chart-label.is-none { color: var(--muted); }
+.chart-label.is-before { padding-left: 0; text-align: right; }
+.chart-label.is-after { padding-right: 0; }
+@media (max-width: 359px) { .chart { --day-w: 56px; } .chart-label { padding: 0 5px; font-size: 12px; letter-spacing: -0.02em; } }
+.tonight .chart-day { color: var(--accent); font-weight: 700; }
+.tonight .chart-bar { background: var(--accent); }
+.tonight .chart-label.is-on { color: var(--bg); }
+/* Now, on tonight's row only: light over the track, dark over the bar. */
+.has-now .tonight .chart-track::after { content: ''; position: absolute; top: 0; bottom: 0; left: var(--now); width: 2px; margin-left: -1px; background: var(--text); }
+.place:is([data-state='open'], [data-state='soon']) .has-now .tonight .chart-track::after { background: var(--bg); }
 .map-small { grid-area: auto; position: relative; top: 0; }
 /* Desktop: the page fits the window. The details scroll in a column on the left, under the
    logo; the map takes everything else, out to the window's edges. */
 @media (min-width: 801px) {
   .split-screen { --info-w: clamp(360px, 32vw, 500px); }
   body.split-screen { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
-  .split-screen .site-header { width: var(--info-w); margin: 0; padding-left: 24px; }
+  /* One bar, kept at the top of the column: the moon (its edge over the title's), the way
+     back, and the labels. Only the moon is placed, not the header, which the GitHub corner
+     is placed by. */
+  .split-screen .site-header { height: 0; margin: 0; padding: 0; }
+  .split-screen .brand.brand-icon { position: absolute; top: 12px; left: 12px; z-index: 3; }
+  .place-top { position: sticky; top: 0; z-index: 2; flex-wrap: wrap; gap: 4px 12px; margin-bottom: -12px; padding: 10px 0 8px 40px; background: var(--bg); }
+  .place-top .back { display: flex; align-items: center; gap: 8px; width: auto; margin: 0; padding: 0 8px; border-radius: 8px; color: var(--muted); font-size: 15px; font-weight: 600; text-decoration: none; }
+  .place-top .back svg { width: 18px; height: 18px; }
+  .place-top .tags { margin-left: auto; gap: 6px; }
+  .place-top .tag { padding: 3px 8px; font-size: 13px; }
   .split-screen main { flex: 1; min-height: 0; width: var(--info-w); max-width: none; margin: 0; padding: 0; }
   .place { height: 100%; }
-  .place-info { height: 100%; overflow-y: auto; overscroll-behavior: contain; padding: 0 24px 24px; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+  .place-info { height: 100%; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 20px; padding: 0 24px 24px; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+  .place-info > * { flex: none; }
+  .place h1 { font-size: clamp(34px, 3.3vw, 42px); }
+  .place-kind { font-size: 22px; }
+  .cuisine-emoji { width: 48px; height: 48px; font-size: 27px; }
+  .now p { font-size: 19px; }
+  .chart { --day-w: 70px; --row-h: 32px; }
+  .chart-label { font-size: clamp(12px, 1.1vw, 14px); }
   .map-col { position: fixed; top: 0; right: 0; bottom: 0; left: var(--info-w); }
   .map-wrap, .map-small { height: 100%; min-height: 0; }
   .map-small { border-width: 0 0 0 1px; border-radius: 0; }
   .map-small .maplibregl-ctrl-top-right { top: 72px; } /* below the GitHub corner */
 }
 @media (max-width: 800px) {
-  /* Phones: one column, with the map right under the status and Drive/Walk (what it
-     shows), above Directions/Call. The details column dissolves so its parts and the
-     map can be ordered together. */
-  .place { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+  /* Phones: one column, with the map after the notes and before when it was checked. The
+     details column dissolves so its parts and the map can be ordered together. */
+  .place { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--gap); }
   .place-info { display: contents; }
-  .map-col { order: 1; margin-top: 16px; }
-  .place-info > .actions, .place-info > section { order: 2; }
-  .map-small { height: 300px; }
+  .map-col { order: 1; }
+  .place-info > .verified { order: 2; }
+  .map-small { height: 260px; }
 }
-.hours { border-collapse: collapse; width: 100%; max-width: 420px; }
-.hours th, .hours td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--border); font-weight: normal; }
-.hours th { color: var(--muted); width: 8.5em; }
-.hours tr.today th, .hours tr.today td { color: var(--accent); font-weight: 600; }
-.verified, .notes { color: var(--muted); font-size: 0.9rem; }
+.notes { margin: 0; line-height: 1.5; }
+.verified { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
 
 /* MapLibre popups and controls in the dark theme.
    Prefixed with .map so these win over MapLibre's own stylesheet whatever order they load in. */
@@ -745,7 +790,9 @@ fieldset.menu-panel::before {
 .route-summary:empty { display: none; }
 .map-wrap { position: relative; }
 @media (max-width: 800px) {
-  .route-modes button { min-height: 40px; }
+  .route-modes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; width: 100%; border: 0; border-radius: 0; }
+  .route-modes button { min-height: 48px; border-radius: var(--radius); background: var(--surface-2); font-size: 1rem; }
+  .route-modes button + button { border-left: 0; }
   .map-wrap .route { margin: 0 0 10px; }
 }
 /* Desktop: Drive / Walk and the route's time float over the map's top left corner (the
@@ -770,8 +817,7 @@ fieldset.menu-panel::before {
 .map-dot-you::after { width: 16px; height: 16px; background: #4ea1ff; border: 3px solid #fff; box-shadow: 0 0 0 1px #0f1020; }
 
 /* Place page actions */
-.actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 0; }
-.other-maps { order: 2; margin: 8px 0 0; color: var(--muted); font-size: 0.875rem; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .btn {
   display: inline-flex;
   align-items: center;
@@ -787,9 +833,14 @@ fieldset.menu-panel::before {
 }
 @media (hover: hover) and (pointer: fine) { .btn:hover { border-color: var(--accent); } }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--bg); }
-/* A button that also shows what it acts on: the address, the phone number. */
-.btn-detail { flex-direction: column; align-items: flex-start; padding: 6px 16px; line-height: 1.25; text-align: left; }
-.btn-sub { font-size: 0.82rem; font-weight: 500; opacity: 0.8; }
+/* Directions has a row to itself, with the street; the others share the next. */
+.actions .btn { flex: 1 1 0; min-height: 48px; padding: 0 8px; border: 0; border-radius: var(--radius); font-size: 15px; white-space: nowrap; }
+.actions .btn-directions { flex: 1 0 100%; justify-content: space-between; gap: 12px; min-height: 56px; padding: 6px 18px; font-size: 17px; font-weight: 700; white-space: normal; }
+.btn-sub { font-size: 14px; font-weight: 500; line-height: 1.25; text-align: right; }
+@media (hover: hover) and (pointer: fine) { .actions .btn:hover { box-shadow: 0 0 0 1px var(--accent); } }
+/* Phones offer to call; a desktop shows the number to dial. */
+.call-number { display: none; }
+@media (min-width: 801px) { .call-word { display: none; } .call-number { display: inline; } .actions .btn:not(.btn-directions) { flex: 1 1 auto; padding: 0 6px; } }
 
 /* Phones */
 @media (max-width: 800px) {

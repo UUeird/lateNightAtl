@@ -1,8 +1,9 @@
 ---
 import { getCollection, type CollectionEntry } from 'astro:content';
 import Base from '../../layouts/Base.astro';
-import { TAGS, TAG_EMOJI, TYPES, TYPE_EMOJI, cuisineEmoji, typeLabel } from '../../data/taxonomy';
-import { DAYS, DAY_NAMES, formatDay, is24h } from '../../lib/hours';
+import { TAGS, TAG_EMOJI, TYPES, TYPE_EMOJI, CUISINE_EMOJI, cuisineEmoji, cuisineGroup, typeLabel } from '../../data/taxonomy';
+import { DAYS, DAY_NAMES, is24h } from '../../lib/hours';
+import { chartWeek } from '../../lib/place-now';
 import { url } from '../../lib/url';
 import { appleDirectionsUrl, googleDirectionsUrl } from '../../lib/directions';
 
@@ -16,13 +17,20 @@ interface Props {
 }
 const { place } = Astro.props;
 const p = place.data;
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-// What it is, each with the emoji it has on list cards.
-const types = p.type.map((t) => ({ emoji: TYPE_EMOJI[t], text: TYPES[t] }));
-const cuisines = p.cuisine.map((c) => ({ emoji: cuisineEmoji(c), text: cap(c) }));
+const titleCase = (t: string) => t.replace(/(^|\s)\S/g, (c) => c.toUpperCase());
+const types = p.type.map((t) => `${TYPE_EMOJI[t]} ${TYPES[t]}`).join(' & ');
+// Cuisines that share an emoji share a disc: the first is its name, the rest go under it.
+const cuisineSets = new Map<string, string[]>();
+for (const c of p.cuisine) {
+  const key = CUISINE_EMOJI[cuisineGroup(c)] ?? c; // unlisted ones all get the fork and knife: keep them apart
+  cuisineSets.set(key, [...(cuisineSets.get(key) ?? []), titleCase(c)]);
+}
+const cuisines = [...cuisineSets.values()].map(([name, ...rest]) => ({ emoji: cuisineEmoji(name.toLowerCase()), name, detail: rest.join(', ') }));
 const directions = googleDirectionsUrl(p.address); // switched to Apple Maps on Apple devices, below
-// The state and ZIP add little on a button: "229 Peachtree St NE, Atlanta".
-const shortAddress = p.address.replace(/,\s*GA\s+\d{5}(-\d{4})?$/, '');
+// Just the street, on a button: "229 Peachtree St NE".
+const street = p.address.replace(/,\s*[^,]+,\s*GA(\s+\d{5}(-\d{4})?)?$/, '');
+const allDay = is24h(p.hours);
+const nights = chartWeek(p.hours);
 const schemaDay = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 const jsonLd = {
@@ -51,66 +59,77 @@ const verified = new Date(`${p.lastVerified}T12:00:00`).toLocaleDateString('en-U
   <script type="application/ld+json" slot="head" set:html={JSON.stringify(jsonLd)} />
   <article class="place">
     <div class="place-info">
-      <div class="place-head">
+      <div class="place-top">
         <a class="back" href={url()} aria-label="All places" title="All places">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m7-7-7 7 7 7" /></svg>
+          <span class="back-word">All places</span>
         </a>
-        <h1>{p.name}</h1>
-        <p class="meta area">{p.area}</p>
+        {p.tags.length > 0 && (
+          <ul class="tags" aria-label="Good to know">
+            {p.tags.map((t) => <li class="tag"><span aria-hidden="true">{TAG_EMOJI[t]}</span> {TAGS[t]}</li>)}
+          </ul>
+        )}
       </div>
-      <ul class="kind-pills main-kinds" aria-label="Type">
-        {types.map(({ emoji, text }) => <li class="kind"><span aria-hidden="true">{emoji}</span> {text}</li>)}
-      </ul>
-      {cuisines.length > 0 && (
-        <ul class="kind-pills sub-kinds" aria-label="Cuisine">
-          {cuisines.map(({ emoji, text }) => <li class="kind"><span aria-hidden="true">{emoji}</span> {text}</li>)}
-        </ul>
-      )}
-      {p.tags.length > 0 && (
-        <ul class="tags" aria-label="Good to know">
-          {p.tags.map((t) => <li class="tag"><span aria-hidden="true">{TAG_EMOJI[t]}</span> {TAGS[t]}</li>)}
-        </ul>
-      )}
-      <p class="status big" id="status-line">
-        <span id="status" data-hours={JSON.stringify(p.hours)}></span><span class="away" id="away" hidden></span>
-      </p>
+      <div class="place-head">
+        <h1>{p.name}</h1>
+        <p class="place-kind"><strong>{types}</strong> in {p.area}<span class="away" id="away" hidden></span></p>
+        {cuisines.length > 0 && (
+          <ul class="cuisines" aria-label="Cuisines">
+            {cuisines.map(({ emoji, name, detail }) => (
+              <li class="cuisine">
+                <span class="cuisine-emoji" aria-hidden="true">{emoji}</span>
+                <span class="cuisine-name">{name}{detail && <span class="cuisine-detail">{detail}</span>}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <div class="now" id="status" data-hours={JSON.stringify(p.hours)}>
+        <p class="now-status"></p>
+        <p class="now-hero"></p>
+        <p class="now-line"></p>
+      </div>
       <div class="actions">
-        <a class="btn btn-primary btn-detail" id="directions" href={directions} data-address={p.address}>
-          <span>Directions</span><span class="btn-sub">{shortAddress}</span>
+        <a class="btn btn-primary btn-directions" id="directions" href={directions} data-address={p.address}>
+          <span>Directions</span><span class="btn-sub">{street}</span>
         </a>
         {p.phone && (
-          <a class="btn btn-detail" href={`tel:${p.phone.replace(/[^\d+]/g, '')}`}>
-            <span>Call</span><span class="btn-sub">{p.phone}</span>
+          <a class="btn" href={`tel:${p.phone.replace(/[^\d+]/g, '')}`} aria-label={`Call ${p.phone}`}>
+            <span class="call-word">Call</span><span class="call-number">{p.phone}</span>
           </a>
         )}
         {p.url && <a class="btn" href={p.url} rel="noopener">Website</a>}
+        <a class="btn" id="other-maps" href={appleDirectionsUrl(p.address)}>Apple Maps</a>
       </div>
-      <p class="other-maps">Or open in <a id="other-maps" href={appleDirectionsUrl(p.address)}>Apple Maps</a></p>
-
-      <section>
-        <h2>Hours</h2>
-        {is24h(p.hours) ? <p>Open 24 hours, every day.</p> : (
-          <table class="hours">
-            <tbody>
-              {DAYS.map((_, i) => (
-                <tr data-day={i}><th scope="row">{DAY_NAMES[i]}</th><td>{formatDay(p.hours, i)}</td></tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-        <p class="verified">
-          Hours last checked {verified}.{' '}
-          {p.sources.length > 0 && (
-            <span class="sources">
-              {p.sources.length === 1 ? 'Source' : 'Sources'}:{' '}
-              {p.sources.map((s, i) => <>{i > 0 && ', '}<a href={s} rel="noopener">{sourceHost(s)}</a></>)}.
-            </span>
-          )}
-          {' '}Hours change, so call ahead or check their site before you go.
-        </p>
-
-        {p.notes && <><h2>Notes</h2><p class="notes">{p.notes}</p></>}
-      </section>
+      {!allDay && (
+        <section class="chart" aria-label="Hours this week">
+          <div class="chart-axis" aria-hidden="true"><span class="chart-from">6pm</span><span class="chart-now" hidden>Now</span><span class="chart-to">5am</span></div>
+          <ul class="chart-rows">
+            {nights.map((n) => (
+              <li class="chart-row" data-day={n.day}>
+                <span class="chart-day"><span class="sr-only">{DAY_NAMES[n.day]}</span><span aria-hidden="true" data-name={DAY_NAMES[n.day].slice(0, 3)}>{DAY_NAMES[n.day].slice(0, 3)}</span></span>
+                <span class="chart-track">
+                  {n.bars.map((b) => <span class="chart-bar" style={`left:${b.x}%;width:${b.w}%`} />)}
+                  {n.ends ? (
+                    <>
+                      <span class="chart-label is-before" style={`left:0;width:${n.w}%`}>{n.ends.from}<span class="sr-only"> to </span></span>
+                      <span class="chart-label is-after" style={`left:${n.ends.x}%;width:${100 - n.ends.x}%`}>{n.ends.to}</span>
+                    </>
+                  ) : (
+                    <span class:list={['chart-label', `is-${n.place}`]} style={`left:${n.x}%;width:${n.w}%`}>{n.label}</span>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {p.notes && <p class="notes">{p.notes}</p>}
+      <p class="verified">
+        Checked {verified}{p.sources.length > 0 && (
+          <span class="sources"> at {p.sources.map((s, i) => <>{i > 0 && (i === p.sources.length - 1 ? ' and ' : ', ')}<a href={s} rel="noopener">{sourceHost(s)}</a></>)}</span>
+        )}. Hours change, so call ahead.
+      </p>
     </div>
     <div class="map-col">
       {/* Drive / Walk: floats over the map on desktop; just above it on phones. */}
@@ -148,7 +167,8 @@ const verified = new Date(`${p.lastVerified}T12:00:00`).toLocaleDateString('en-U
     directionsLink.href = main.url;
     otherMaps.href = other.url;
     otherMaps.textContent = other.name;
-    import { atlantaNow, formatTime, openSpanAt, opensLaterTonight, tonight, tonightMinutes } from '../../lib/hours';
+    import { tonight, tonightMinutes } from '../../lib/hours';
+    import { CHART_END, CHART_START, chartX, placeNow } from '../../lib/place-now';
     import { milesBetween } from '../../lib/geo';
     import { formatMiles, getPosition, locationAlreadyAllowed, locationAvailable, locationErrorMessage } from '../../lib/location';
 
@@ -223,7 +243,7 @@ const verified = new Date(`${p.lastVerified}T12:00:00`).toLocaleDateString('en-U
           setTime(m, `~${formatDuration(estimateSeconds(miles, m))}`);
         }
         you.setLngLat(here).addTo(map);
-        away.textContent = ` · ${formatMiles(miles)} away`;
+        away.textContent = `, ${formatMiles(miles)} away`;
         away.hidden = false;
         say();
         locate.setState('on');
@@ -246,7 +266,7 @@ const verified = new Date(`${p.lastVerified}T12:00:00`).toLocaleDateString('en-U
     const routes = new Map<RouteMode, Route>();
     let mode: RouteMode | null = null;
     const setTime = (m: RouteMode, text: string) => {
-      routeBox.querySelector(`[data-mode="${m}"] [data-time]`)!.textContent = ` · ${text}`;
+      routeBox.querySelector(`[data-mode="${m}"] [data-time]`)!.textContent = `, ${text}`;
     };
 
     function clearRoute() {
@@ -290,18 +310,50 @@ const verified = new Date(`${p.lastVerified}T12:00:00`).toLocaleDateString('en-U
       if (ok) showMe(false);
     });
 
+    // The big line and the chart's "now", kept current while the page is open.
     const status = document.getElementById('status')!;
-    const { day, minutes } = atlantaNow();
     const hours = JSON.parse(status.dataset.hours!);
-    const span = openSpanAt(hours, day, minutes);
-    // Closed now but opening later tonight: say when, rather than just "Closed".
-    const opens = span ? null : opensLaterTonight(hours, tonight(), tonightMinutes());
-    status.textContent = span
-      ? span[1] - span[0] >= 7 * 1440 ? 'Open 24 hours' : `Open now · closes ${formatTime(span[1])}`
-      : opens !== null ? `Not open yet · opens ${formatTime(opens)}` : 'Closed now';
-    const statusLine = document.getElementById('status-line')!;
-    statusLine.classList.toggle('closed', !span && opens === null);
-    statusLine.classList.toggle('not-yet', opens !== null);
-    document.querySelector(`tr[data-day="${day}"]`)?.classList.add('today');
+    const set = (sel: string, text: string) => {
+      const node = status.querySelector<HTMLElement>(sel)!;
+      if (node.textContent !== text) node.textContent = text;
+    };
+    const rows = [...document.querySelectorAll<HTMLElement>('.chart-row')];
+    function showNow() {
+      const night = tonight();
+      const t = tonightMinutes();
+      const now = placeNow(hours, night, t);
+      set('.now-status', now.status);
+      set('.now-hero', now.hero);
+      set('.now-line', now.line);
+      // Roughly how wide it is, in digits: an m is half as wide again, and some are half.
+      const width = [...now.hero].reduce((n, c) => n + (c === 'm' ? 1.5 : ' :il'.includes(c) ? 0.5 : 1), 0);
+      status.style.setProperty('--len', String(width));
+      document.querySelector<HTMLElement>('.place')!.dataset.state = now.state;
+
+      if (!rows.length) return;
+      // Tonight first; its row says so, and carries the line for now.
+      const list = rows[0].parentElement!;
+      if (list.firstElementChild !== rows[night] || !rows[night].classList.contains('tonight')) {
+        for (let i = 0; i < 7; i++) {
+          const row = rows[(night + i) % 7];
+          row.classList.toggle('tonight', i === 0);
+          const name = row.querySelector<HTMLElement>('[data-name]')!;
+          name.textContent = i === 0 ? 'Tonight' : name.dataset.name!;
+          list.append(row);
+        }
+      }
+      const inChart = t >= CHART_START && t <= CHART_END;
+      const x = chartX(t);
+      const chart = document.querySelector<HTMLElement>('.chart')!;
+      chart.style.setProperty('--now', `${x}%`);
+      chart.classList.toggle('has-now', inChart);
+      chart.querySelector<HTMLElement>('.chart-now')!.hidden = !inChart;
+      // "Now" takes an end's place rather than sit on top of it.
+      chart.querySelector<HTMLElement>('.chart-from')!.hidden = inChart && x < 20;
+      chart.querySelector<HTMLElement>('.chart-to')!.hidden = inChart && x > 80;
+    }
+    showNow();
+    setInterval(showNow, 15_000);
+    document.addEventListener('visibilitychange', () => document.hidden || showNow());
   </script>
 </Base>
