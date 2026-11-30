@@ -210,3 +210,24 @@ test('L12 desktop place pages: the moon, the way back and the labels share one b
   await page.locator('.brand-icon').click({ trial: true });
   await page.locator('.back').click({ trial: true });
 });
+
+test('L13 phone place pages: the moon, the way back and the labels share one bar, without the GitHub corner', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'phone-only');
+  await page.goto('/places/castleberry-late-lounge/'); // two labels
+  const box = async (sel: string) => (await page.locator(sel).boundingBox())!;
+  const [moon, back, tags, title] = [await box('.brand-icon'), await box('.back'), await box('.tags'), await box('h1')];
+  for (const b of [back, tags]) expect(Math.abs(b.y + b.height / 2 - (moon.y + moon.height / 2))).toBeLessThanOrEqual(1);
+  expect(tags.height, 'labels on one line').toBeLessThan(40);
+  expect(moon.x + moon.width).toBeLessThanOrEqual(back.x + 1);
+  expect(back.x + back.width).toBeLessThanOrEqual(tags.x + 1);
+  expect(title.y).toBeGreaterThanOrEqual(back.y + back.height - 1);
+  await expect(page.locator('.github-corner')).toBeHidden();
+  // Two labels: the words only where there's room for them.
+  const word = page.locator('.back-word');
+  await expect(word).toBeVisible({ visible: page.viewportSize()!.width >= 390 });
+  await expect(page.getByRole('link', { name: 'Suggest a fix', exact: true })).toBeVisible();
+  await expect(page.locator('.verified')).toContainText('call ahead. Suggest a fix'); // spaced from the sentence
+  for (const sel of ['.brand-icon', '.back']) await page.locator(sel).click({ trial: true });
+  await page.goto('/places/night-owl-diner/'); // no labels: always
+  await expect(word).toBeVisible();
+});

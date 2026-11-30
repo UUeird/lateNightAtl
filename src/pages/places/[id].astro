@@ -128,7 +128,9 @@ const verified = new Date(`${p.lastVerified}T12:00:00`).toLocaleDateString('en-U
       <p class="verified">
         Checked {verified}{p.sources.length > 0 && (
           <span class="sources"> at {p.sources.map((s, i) => <>{i > 0 && (i === p.sources.length - 1 ? ' and ' : ', ')}<a href={s} rel="noopener">{sourceHost(s)}</a></>)}</span>
-        )}. Hours change, so call ahead.
+        )}. Hours change, so call ahead.{' '}
+        {/* Phones: in place of the GitHub corner, where the labels go. */}
+        <a class="suggest" href="https://github.com/UUeird/lateNightAtl">Suggest a fix</a>
       </p>
     </div>
     <div class="map-col">

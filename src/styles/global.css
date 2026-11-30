@@ -650,10 +650,24 @@ fieldset.menu-panel::before {
   .place-info { display: contents; }
   .map-col { order: 1; }
   .place-info > .verified { order: 2; }
-  .map-small { height: 260px; }
+  .map-small { height: 260px; min-height: 0; }
+  /* One bar: the moon (its edge over the title's), the way back, and the labels, which
+     take the GitHub corner's place. It scrolls away with the page. */
+  .split-screen .site-header { height: 0; padding: 0; }
+  .split-screen .github-corner { display: none; }
+  .split-screen .brand.brand-icon { position: absolute; top: 10px; left: 4px; z-index: 3; }
+  .place-top { flex-wrap: wrap; gap: 4px 12px; margin-bottom: -8px; padding: 8px 0 0 36px; }
+  .place-top .back { display: flex; align-items: center; justify-content: center; gap: 8px; width: auto; min-width: 44px; margin: 0; padding: 0 8px; border-radius: 8px; color: var(--muted); font-size: 15px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+  .place-top .back svg { width: 18px; height: 18px; }
+  .back-word { display: inline; }
+  .place-top .tags { margin-left: auto; gap: 6px; }
+  .place-top .tag { padding: 3px 8px; font-size: 13px; }
 }
+/* Two labels or more leave a narrow phone no room for the words: just the arrow. */
+@media (max-width: 389px) { .place-top:has(.tag + .tag) .back-word { display: none; } }
 .notes { margin: 0; line-height: 1.5; }
 .verified { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+@media (min-width: 801px) { .suggest { display: none; } } /* the GitHub corner is there */
 
 /* MapLibre popups and controls in the dark theme.
    Prefixed with .map so these win over MapLibre's own stylesheet whatever order they load in. */
