@@ -600,7 +600,7 @@ fieldset.menu-panel::before {
 .chart-track { position: relative; flex: 1; min-width: 0; height: 100%; border-radius: 4px; background: var(--surface); }
 .chart-bar { position: absolute; top: 0; bottom: 0; border-radius: 4px; background: var(--border); }
 .chart-label { position: absolute; top: 0; padding: 0 8px; font-size: 13px; font-weight: 600; line-height: var(--row-h); white-space: nowrap; color: var(--text); }
-/* Over the line for now, which an outline in the track's color keeps clear of the letters. */
+/* Over the line for now, which an outline in the track's color (the bar's, on tonight's) keeps clear of the letters. */
 .chart-label:is(.is-before, .is-after, .is-none) { z-index: 1; -webkit-text-stroke: 4px var(--surface); paint-order: stroke fill; }
 .chart-label.is-none { color: var(--muted); }
 .chart-label.is-before { padding-left: 0; text-align: right; }
@@ -608,7 +608,7 @@ fieldset.menu-panel::before {
 @media (max-width: 359px) { .chart { --day-w: 56px; } .chart-label { padding: 0 5px; font-size: 12px; letter-spacing: -0.02em; } }
 .tonight .chart-day { color: var(--accent); font-weight: 700; }
 .tonight .chart-bar { background: var(--accent); }
-.tonight .chart-label.is-on { color: var(--bg); }
+.tonight .chart-label.is-on { color: var(--bg); z-index: 1; -webkit-text-stroke: 4px var(--accent); paint-order: stroke fill; }
 /* Now, on tonight's row only: light over the track, dark over the bar. */
 .has-now .tonight .chart-track::after { content: ''; position: absolute; top: 0; bottom: 0; left: var(--now); width: 2px; margin-left: -1px; background: var(--text); }
 .place:is([data-state='open'], [data-state='soon']) .has-now .tonight .chart-track::after { background: var(--bg); }
